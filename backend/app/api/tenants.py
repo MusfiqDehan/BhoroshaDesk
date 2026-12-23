@@ -1,0 +1,676 @@
+from datetime import UTC, datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, select
+
+from app.api.deps import AuthContext, require_permission, resolve_current_tenant
+from app.core.config import settings
+from app.core.database import tenant_session
+from app.core.responses import err, ok
+from app.core.security import short_hash, verify_storage_signature
+from app.models import (
+    AlertEvent,
+    AuditLog,
+    Branch,
+    BrandPolicy,
+    Conversation,
+    MediaAsset,
+    Order,
+    OrderIngestionIssue,
+    OrderIngestionRun,
+    RefundJob,
+    RefundRequest,
+    Role,
+    Tenant,
+    User,
+    UserRole,
+    WebhookEvent,
+)
+from app.services.storage import get_storage
+
+router = APIRouter(prefix="/api/v1", tags=["tenants"])
+
+
+class BranchCreateIn(BaseModel):
+    code: str = Field(min_length=2, max_length=32)
+    name: str = Field(min_length=2, max_length=120)
+    city: str = "Dhaka"
+    address: str = ""
+    phone: str = ""
+
+
+class OrderResolveIn(BaseModel):
+    status: str | None = None
+    total_bdt: int | None = None
+    order_date: str | None = None
+    note: str = "Reviewed by operator"
+
+
+class PolicyCreateIn(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    content_md: str = Field(min_length=10)
+    effective_from: datetime
+    structured_rules: dict = Field(default_factory=dict)
+
+
+class RejectRefundIn(BaseModel):
+    reason: str = "Rejected by human reviewer"
+
+
+@router.get("/media/file")
+async def download_local_media(key: str, token: str):
+    if not verify_storage_signature(key, token):
+        return err("INVALID_TOKEN", "Invalid or expired signed media URL", status_code=403)
+    storage = get_storage()
+    try:
+        data = storage.get_bytes(key)
+    except Exception:
+        return err("NOT_FOUND", "Media object not found", status_code=404)
+    mime = "image/jpeg"
+    if key.endswith(".png"):
+        mime = "image/png"
+    elif key.endswith(".webp"):
+        mime = "image/webp"
+    elif key.endswith(".ogg"):
+        mime = "audio/ogg"
+    elif key.endswith(".wav"):
+        mime = "audio/wav"
+    elif key.endswith(".mp3"):
+        mime = "audio/mpeg"
+    elif key.endswith(".webm"):
+        mime = "audio/webm"
+    return Response(content=data, media_type=mime)
+
+
+@router.get("/tenants/current/dashboard")
+async def tenant_dashboard(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("analytics.read"))],
+):
+    async with tenant_session(tenant.id) as session:
+        events = (
+            await session.execute(
+                select(WebhookEvent).where(WebhookEvent.tenant_id == tenant.id).order_by(desc(WebhookEvent.created_at)).limit(200)
+            )
+        ).scalars().all()
+        total_msgs = int((await session.execute(select(func.count(WebhookEvent.id)).where(WebhookEvent.tenant_id == tenant.id))).scalar() or 0)
+        pending_approvals = int(
+            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "pending_approval"))).scalar() or 0
+        )
+        completed_refunds = int(
+            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "completed"))).scalar() or 0
+        )
+        failed_refunds = int(
+            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "failed_manual_review"))).scalar() or 0
+        )
+        alerts = (
+            await session.execute(
+                select(AlertEvent).where(AlertEvent.tenant_id == tenant.id).order_by(desc(AlertEvent.created_at)).limit(10)
+            )
+        ).scalars().all()
+        pending_list = (
+            await session.execute(
+                select(RefundRequest)
+                .where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "pending_approval")
+                .order_by(desc(RefundRequest.created_at))
+                .limit(5)
+            )
+        ).scalars().all()
+
+        latencies = sorted(e.latency_ms for e in events)
+        p95 = latencies[int(0.95 * (len(latencies) - 1))] if latencies else 0
+        avg_cost = (sum(e.cost_usd for e in events) / len(events)) if events else 0.0
+
+        # Build series for primary chart
+        series = [
+            {
+                "label": e.event_id,
+                "latency_ms": e.latency_ms,
+                "cost_usd_milli": round(e.cost_usd * 1000, 4),
+                "model": e.model_used,
+            }
+            for e in reversed(events[:24])
+        ]
+
+        return ok(
+            {
+                "tenant": {
+                    "id": str(tenant.id),
+                    "slug": tenant.slug,
+                    "name": tenant.name,
+                    "subdomain": tenant.subdomain,
+                    "auto_refund_limit_bdt": tenant.auto_refund_limit_bdt,
+                },
+                "kpis": {
+                    "total_messages": total_msgs,
+                    "avg_cost_usd": round(avg_cost, 6),
+                    "cost_budget_usd": settings.max_avg_cost_usd,
+                    "p95_latency_ms": p95,
+                    "pending_approvals": pending_approvals,
+                    "completed_refunds": completed_refunds,
+                    "failed_refunds": failed_refunds,
+                },
+                "series": series,
+                "pending_list": [
+                    {
+                        "id": str(r.id),
+                        "order_id": r.order_id,
+                        "amount_bdt": r.amount_bdt,
+                        "policy_version_tag": r.policy_version_tag,
+                        "created_at": r.created_at.isoformat(),
+                    }
+                    for r in pending_list
+                ],
+                "alerts": [
+                    {
+                        "id": str(a.id),
+                        "severity": a.severity,
+                        "alert_type": a.alert_type,
+                        "title": a.title,
+                        "message": a.message,
+                        "acknowledged": a.acknowledged,
+                        "created_at": a.created_at.isoformat(),
+                    }
+                    for a in alerts
+                ],
+            }
+        )
+
+
+@router.get("/tenants/current/orders")
+async def list_orders(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("orders.read"))],
+    quality: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+):
+    async with tenant_session(tenant.id) as session:
+        stmt = select(Order).where(Order.tenant_id == tenant.id)
+        if quality:
+            stmt = stmt.where(Order.data_quality_status == quality)
+        if status:
+            stmt = stmt.where(Order.status == status)
+        if q:
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(Order.order_id.ilike(like) | Order.phone_e164.ilike(like) | Order.item.ilike(like))
+        orders = (await session.execute(stmt.order_by(Order.order_id.asc()).limit(250))).scalars().all()
+
+        last_run = (
+            await session.execute(select(OrderIngestionRun).order_by(desc(OrderIngestionRun.created_at)).limit(1))
+        ).scalar_one_or_none()
+        issues = []
+        if last_run:
+            iss_rows = (
+                await session.execute(
+                    select(OrderIngestionIssue)
+                    .where(
+                        OrderIngestionIssue.run_id == last_run.id,
+                        OrderIngestionIssue.tenant_slug == tenant.slug,
+                        OrderIngestionIssue.disposition.in_(["undecided", "deduplicated", "rejected"]),
+                    )
+                    .limit(100)
+                )
+            ).scalars().all()
+            issues = [
+                {
+                    "row_number": i.row_number,
+                    "order_id": i.order_id,
+                    "disposition": i.disposition,
+                    "issue_type": i.issue_type,
+                    "detail": i.detail,
+                }
+                for i in iss_rows
+            ]
+
+        return ok(
+            {
+                "orders": [
+                    {
+                        "id": str(o.id),
+                        "order_id": o.order_id,
+                        "phone_e164": o.phone_e164,
+                        "item": o.item,
+                        "qty": o.qty,
+                        "total_bdt": o.total_bdt,
+                        "order_date": o.order_date.isoformat() if o.order_date else None,
+                        "order_date_raw": o.order_date_raw,
+                        "status": o.status,
+                        "payment_method": o.payment_method,
+                        "shipping_address": o.shipping_address,
+                        "data_quality_status": o.data_quality_status,
+                        "data_quality_notes": o.data_quality_notes,
+                    }
+                    for o in orders
+                ],
+                "ingestion_summary": last_run.summary_json if last_run else None,
+                "issues": issues,
+            }
+        )
+
+
+@router.patch("/tenants/current/orders/{order_uuid}/resolve")
+async def resolve_order_issue(
+    order_uuid: UUID,
+    body: OrderResolveIn,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    auth: Annotated[AuthContext, Depends(require_permission("orders.resolve"))],
+):
+    async with tenant_session(tenant.id) as session:
+        order = await session.get(Order, order_uuid)
+        if not order or order.tenant_id != tenant.id:
+            return err("NOT_FOUND", "Order not found", status_code=404)
+        if body.status:
+            order.status = body.status
+        if body.total_bdt is not None and body.total_bdt > 0:
+            order.total_bdt = body.total_bdt
+        order.data_quality_status = "resolved"
+        order.data_quality_notes = list(order.data_quality_notes or []) + [f"resolved_by:{auth.user.email}:{body.note}"]
+        session.add(
+            AuditLog(
+                tenant_id=tenant.id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="order.quality_resolved",
+                resource_type="order",
+                resource_id=order.order_id,
+                inputs_json=body.model_dump(exclude_none=True),
+            )
+        )
+        return ok({"id": str(order.id), "order_id": order.order_id, "data_quality_status": order.data_quality_status})
+
+
+@router.get("/tenants/current/refunds")
+async def list_refunds(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("refunds.read"))],
+    status: str | None = Query(default=None),
+):
+    storage = get_storage()
+    async with tenant_session(tenant.id) as session:
+        stmt = select(RefundRequest).where(RefundRequest.tenant_id == tenant.id)
+        if status:
+            stmt = stmt.where(RefundRequest.status == status)
+        rows = (await session.execute(stmt.order_by(desc(RefundRequest.created_at)).limit(100))).scalars().all()
+        items = []
+        for r in rows:
+            evidence_urls = []
+            for aid in r.evidence_asset_ids or []:
+                try:
+                    asset = await session.get(MediaAsset, UUID(aid))
+                    if asset and asset.media_type == "image":
+                        evidence_urls.append(storage.presign_download(asset.storage_key))
+                except Exception:
+                    pass
+            items.append(
+                {
+                    "id": str(r.id),
+                    "order_id": r.order_id,
+                    "phone_e164": r.phone_e164,
+                    "amount_bdt": r.amount_bdt,
+                    "reason": r.reason,
+                    "customer_message": r.customer_message,
+                    "status": r.status,
+                    "requires_approval": r.requires_approval,
+                    "idempotency_key": r.idempotency_key,
+                    "policy_version_tag": r.policy_version_tag,
+                    "source_event_id": r.source_event_id,
+                    "damage_assessment": r.damage_assessment_json,
+                    "evidence_urls": evidence_urls,
+                    "approved_by_email": r.approved_by_email,
+                    "approved_at": r.approved_at.isoformat() if r.approved_at else None,
+                    "rejection_reason": r.rejection_reason,
+                    "provider_refund_id": r.provider_refund_id,
+                    "last_error": r.last_error,
+                    "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+                    "created_at": r.created_at.isoformat(),
+                }
+            )
+        return ok(items)
+
+
+@router.post("/tenants/current/refunds/{refund_id}/approve")
+async def approve_refund(
+    refund_id: UUID,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    auth: Annotated[AuthContext, Depends(require_permission("refunds.approve"))],
+):
+    """Atomic human approval with SELECT ... FOR UPDATE.
+
+    If two approvers click simultaneously, exactly one succeeds (200) and
+    the other receives 409 Conflict — guaranteeing at most one outbox job.
+    """
+    async with tenant_session(tenant.id) as session:
+        stmt = (
+            select(RefundRequest)
+            .where(RefundRequest.id == refund_id, RefundRequest.tenant_id == tenant.id)
+            .with_for_update()
+        )
+        req = (await session.execute(stmt)).scalar_one_or_none()
+        if not req:
+            return err("NOT_FOUND", "Refund request not found", status_code=404)
+        if req.status != "pending_approval":
+            return err(
+                "ALREADY_DECIDED",
+                f"Refund {req.order_id} is already '{req.status}'"
+                + (f" (by {req.approved_by_email})" if req.approved_by_email else ""),
+                status_code=409,
+            )
+
+        now = datetime.now(UTC)
+        req.status = "approved_queued"
+        req.approved_by = auth.user.id
+        req.approved_by_email = auth.user.email
+        req.approved_at = now
+
+        existing_job = (
+            await session.execute(select(RefundJob).where(RefundJob.refund_request_id == req.id))
+        ).scalar_one_or_none()
+        if existing_job is None:
+            session.add(
+                RefundJob(
+                    tenant_id=tenant.id,
+                    refund_request_id=req.id,
+                    tenant_slug=tenant.slug,
+                    order_id=req.order_id,
+                    amount_bdt=req.amount_bdt,
+                    idempotency_key=req.idempotency_key,
+                    state="pending",
+                    max_attempts=settings.refund_max_attempts,
+                )
+            )
+        session.add(
+            AuditLog(
+                tenant_id=tenant.id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="refund.approved",
+                resource_type="refund_request",
+                resource_id=str(req.id),
+                policy_version_id=req.policy_version_id,
+                policy_version_tag=req.policy_version_tag,
+                inputs_json={"order_id": req.order_id, "amount_bdt": req.amount_bdt},
+                outputs_json={"status": "approved_queued", "idempotency_key": req.idempotency_key},
+            )
+        )
+        return ok(
+            {
+                "id": str(req.id),
+                "order_id": req.order_id,
+                "status": req.status,
+                "approved_by_email": req.approved_by_email,
+                "idempotency_key": req.idempotency_key,
+            }
+        )
+
+
+@router.post("/tenants/current/refunds/{refund_id}/reject")
+async def reject_refund(
+    refund_id: UUID,
+    body: RejectRefundIn,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    auth: Annotated[AuthContext, Depends(require_permission("refunds.approve"))],
+):
+    async with tenant_session(tenant.id) as session:
+        stmt = (
+            select(RefundRequest)
+            .where(RefundRequest.id == refund_id, RefundRequest.tenant_id == tenant.id)
+            .with_for_update()
+        )
+        req = (await session.execute(stmt)).scalar_one_or_none()
+        if not req:
+            return err("NOT_FOUND", "Refund request not found", status_code=404)
+        if req.status != "pending_approval":
+            return err("ALREADY_DECIDED", f"Refund {req.order_id} is already '{req.status}'", status_code=409)
+
+        req.status = "rejected"
+        req.approved_by = auth.user.id
+        req.approved_by_email = auth.user.email
+        req.approved_at = datetime.now(UTC)
+        req.rejection_reason = body.reason
+        session.add(
+            AuditLog(
+                tenant_id=tenant.id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="refund.rejected",
+                resource_type="refund_request",
+                resource_id=str(req.id),
+                outputs_json={"reason": body.reason},
+            )
+        )
+        return ok({"id": str(req.id), "status": req.status})
+
+
+@router.get("/tenants/current/policies")
+async def list_policies(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("policies.read"))],
+):
+    async with tenant_session(tenant.id) as session:
+        rows = (
+            await session.execute(
+                select(BrandPolicy).where(BrandPolicy.tenant_id == tenant.id).order_by(desc(BrandPolicy.version))
+            )
+        ).scalars().all()
+        return ok(
+            [
+                {
+                    "id": str(p.id),
+                    "version": p.version,
+                    "version_tag": p.version_tag,
+                    "title": p.title,
+                    "content_md": p.content_md,
+                    "structured_rules": p.structured_rules,
+                    "checksum": p.checksum,
+                    "effective_from": p.effective_from.isoformat(),
+                    "is_active": p.is_active,
+                    "created_at": p.created_at.isoformat(),
+                }
+                for p in rows
+            ]
+        )
+
+
+@router.post("/tenants/current/policies")
+async def publish_policy(
+    body: PolicyCreateIn,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    auth: Annotated[AuthContext, Depends(require_permission("policies.write"))],
+):
+    async with tenant_session(tenant.id) as session:
+        max_ver = int(
+            (await session.execute(select(func.max(BrandPolicy.version)).where(BrandPolicy.tenant_id == tenant.id))).scalar() or 0
+        )
+        next_ver = max_ver + 1
+        tag = f"{tenant.slug}-v{next_ver}"
+        eff = body.effective_from if body.effective_from.tzinfo else body.effective_from.replace(tzinfo=UTC)
+        pol = BrandPolicy(
+            tenant_id=tenant.id,
+            version=next_ver,
+            version_tag=tag,
+            title=body.title,
+            content_md=body.content_md,
+            structured_rules=body.structured_rules,
+            checksum=short_hash(body.content_md, 16),
+            effective_from=eff,
+            created_by=auth.user.id,
+        )
+        session.add(pol)
+        await session.flush()
+        session.add(
+            AuditLog(
+                tenant_id=tenant.id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="policy.published",
+                resource_type="brand_policy",
+                resource_id=tag,
+                policy_version_id=pol.id,
+                policy_version_tag=tag,
+                outputs_json={"effective_from": eff.isoformat(), "checksum": pol.checksum},
+            )
+        )
+        return ok({"id": str(pol.id), "version": pol.version, "version_tag": tag, "effective_from": eff.isoformat()}, status_code=201)
+
+
+@router.get("/tenants/current/branches")
+async def list_branches(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("orders.read"))],
+):
+    async with tenant_session(tenant.id) as session:
+        rows = (
+            await session.execute(select(Branch).where(Branch.tenant_id == tenant.id).order_by(Branch.is_default.desc(), Branch.name))
+        ).scalars().all()
+        return ok(
+            [
+                {
+                    "id": str(b.id),
+                    "code": b.code,
+                    "name": b.name,
+                    "city": b.city,
+                    "address": b.address,
+                    "phone": b.phone,
+                    "is_default": b.is_default,
+                    "is_active": b.is_active,
+                }
+                for b in rows
+            ]
+        )
+
+
+@router.post("/tenants/current/branches")
+async def create_branch(
+    body: BranchCreateIn,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("branches.manage"))],
+):
+    async with tenant_session(tenant.id) as session:
+        br = Branch(
+            tenant_id=tenant.id,
+            code=body.code.upper(),
+            name=body.name,
+            city=body.city,
+            address=body.address,
+            phone=body.phone,
+        )
+        session.add(br)
+        await session.flush()
+        return ok({"id": str(br.id), "code": br.code, "name": br.name}, status_code=201)
+
+
+@router.get("/tenants/current/conversations")
+async def list_conversations(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("conversations.read"))],
+):
+    async with tenant_session(tenant.id) as session:
+        convs = (
+            await session.execute(
+                select(Conversation).where(Conversation.tenant_id == tenant.id).order_by(desc(Conversation.last_message_at)).limit(50)
+            )
+        ).scalars().all()
+        items = []
+        for c in convs:
+            evs = (
+                await session.execute(
+                    select(WebhookEvent)
+                    .where(WebhookEvent.conversation_id == c.id)
+                    .order_by(WebhookEvent.seq.asc(), WebhookEvent.created_at.asc())
+                )
+            ).scalars().all()
+            items.append(
+                {
+                    "id": str(c.id),
+                    "phone_e164": c.phone_e164,
+                    "highest_seq": c.highest_seq,
+                    "last_intent": c.last_intent,
+                    "last_order_id": c.last_order_id,
+                    "assigned_to_human": c.assigned_to_human,
+                    "handover_reason": c.handover_reason,
+                    "last_message_at": c.last_message_at.isoformat(),
+                    "events": [
+                        {
+                            "event_id": e.event_id,
+                            "seq": e.seq,
+                            "message_text": e.message_text,
+                            "transcript_text": e.transcript_text,
+                            "reply_text": e.reply_text,
+                            "action_taken": e.action_taken,
+                            "status": e.status,
+                            "model_used": e.model_used,
+                            "cost_usd": e.cost_usd,
+                            "latency_ms": e.latency_ms,
+                            "receipt_stamp": (e.response_json or {}).get("receipt_stamp", ""),
+                        }
+                        for e in evs
+                    ],
+                }
+            )
+        return ok(items)
+
+
+@router.get("/tenants/current/audit")
+async def tenant_audit(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("audit.read"))],
+    limit: int = 100,
+):
+    async with tenant_session(tenant.id) as session:
+        rows = (
+            await session.execute(
+                select(AuditLog).where(AuditLog.tenant_id == tenant.id).order_by(desc(AuditLog.created_at)).limit(min(limit, 250))
+            )
+        ).scalars().all()
+        return ok(
+            [
+                {
+                    "id": str(entry.id),
+                    "actor_type": entry.actor_type,
+                    "actor_id": entry.actor_id,
+                    "action": entry.action,
+                    "resource_type": entry.resource_type,
+                    "resource_id": entry.resource_id,
+                    "policy_version_tag": entry.policy_version_tag,
+                    "model_tier": entry.model_tier,
+                    "cost_usd": entry.cost_usd,
+                    "latency_ms": entry.latency_ms,
+                    "inputs_json": entry.inputs_json,
+                    "outputs_json": entry.outputs_json,
+                    "created_at": entry.created_at.isoformat(),
+                }
+                for entry in rows
+            ]
+        )
+
+
+@router.get("/tenants/current/team")
+async def tenant_team(
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    _auth: Annotated[AuthContext, Depends(require_permission("team.manage"))],
+):
+    async with tenant_session(tenant.id) as session:
+        users = (await session.execute(select(User).where(User.tenant_id == tenant.id))).scalars().all()
+        items = []
+        for u in users:
+            r_codes = (
+                await session.execute(
+                    select(Role.code).join(UserRole, UserRole.role_id == Role.id).where(UserRole.user_id == u.id)
+                )
+            ).scalars().all()
+            items.append(
+                {
+                    "id": str(u.id),
+                    "email": u.email,
+                    "full_name": u.full_name,
+                    "roles": list(r_codes),
+                    "branch_ids": u.branch_ids or [],
+                    "is_active": u.is_active,
+                }
+            )
+        return ok(items)
