@@ -1,0 +1,90 @@
+# BhoroshaDesk — Scaling Architecture (200 Brands, 1M Messages/Day)
+
+## Target Scale
+
+- **Tenants (Brands):** 200 isolated brands (each with multiple physical branches).
+- **Volume:** 1,000,000 messages/day (~11.6 avg RPS, **~120 peak RPS** during Eid/flash sales).
+- **Cost Ceiling:** **< $0.005 / message** ($5,000/day ceiling — target **$0.0005–$0.0012 / message**, or **~$15k–$36k/month** including infra + AI).
+
+## System Diagram
+
+```mermaid
+flowchart TB
+    subgraph Edge["Edge & Ingestion"]
+        CF["Cloudflare WAF + DNS\n*.bhoroshadesk.musfiqdehan.com"]
+        TR["Traefik v3 Ingress (x2+)\nTLS + Rate Limit + HMAC"]
+    end
+
+    subgraph Compute["Stateless App & Ordered Workers (Autoscale)"]
+        API["FastAPI Webhook & SaaS API\n(6–20 pods)"]
+        ING["Queue Partitioner\nHash(tenant_id, phone_e164)"]
+        WK["Refund & Action Workers\nReconcile + Idempotency-Key"]
+    end
+
+    subgraph Queues["Ordering & Durability"]
+        KFK["Kafka / SQS FIFO\n64 partitions keyed by tenant:phone"]
+        PG_OUT["PostgreSQL Transactional Outbox\n(refund_jobs, FOR UPDATE SKIP LOCKED)"]
+    end
+
+    subgraph Data["Storage Layer"]
+        PG["PostgreSQL 17 Primary + Read Replicas\nRLS (NOBYPASSRLS) + Partitioned by month/tenant"]
+        RD["Redis Cluster\nCircuit Breakers, Rate Limits, Hot Caches"]
+        R2["Cloudflare R2\nPrivate tenant-prefixed media"]
+    end
+
+    subgraph AI["AI Tiered Router"]
+        T1["Tier 1: Gemini Flash\n+ gemini-transcribe-1 (STT)"]
+        T2["Tier 2: DeepSeek Chat\n(Fallback)"]
+        T3["Tier 3: Deterministic Local Engine\n(BN/EN/Banglish Rules, $0)"]
+    end
+
+    CF --> TR --> API
+    API --> RD
+    API -->|"SET LOCAL app.tenant_id"| PG
+    API -->|"media"| R2
+    API --> ING --> KFK
+    KFK --> WK
+    API --> PG_OUT --> WK
+    API --> T1
+    T1 -.->|"circuit open / 429 / 8s timeout"| T2
+    T2 -.->|"circuit open / outage"| T3
+    WK -->|"POST /refund + GET /refunds"| PAY["Payment Gateway"]
+```
+
+## 1. Data Isolation (200 Brands)
+
+- **Shared schema + PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`):** Every tenant table carries `tenant_id UUID NOT NULL` with policies bound to `SET LOCAL app.tenant_id`. The runtime role (`bhorosha_app`) is `NOSUPERUSER NOBYPASSRLS`. Migrations run once across the shared schema (unlike schema-per-tenant, which fans out 200 migrations per release).
+- **Scale path:** At >50M rows/month in `webhook_events` and `audit_logs`, partition by `RANGE (created_at)` monthly and sub-index `(tenant_id, created_at DESC)`. Move enterprise "noisy neighbor" brands onto a dedicated database cluster via a tenant routing lookup table if needed.
+- **Media:** Private Cloudflare R2 bucket with tenant-prefixed keys (`tenants/{slug}/...`) and short-lived presigned URLs only.
+
+## 2. Queues, Deduplication & Ordering
+
+- **Ingress dedupe:** `UNIQUE (tenant_id, event_id)` rejects duplicates before enqueueing or executing side effects.
+- **Per-conversation ordering:** Partition queue messages by `hash(tenant_id + ':' + phone_e164)` (64+ partitions on Kafka or SQS FIFO MessageGroupId) so all messages from one customer process strictly in order while different customers scale horizontally.
+- **Out-of-order defense:** Keep `conversations.highest_seq` monotonically guarded; any late `seq < highest_seq` is recorded as `out_of_order_superseded` and never executes destructive cancel/refund actions.
+- **Payment durability:** All approved/auto refunds write to `refund_jobs` in the same DB transaction as `refund_requests`. Workers use `FOR UPDATE SKIP LOCKED`, 30s leases, deterministic `Idempotency-Key`, and mandatory `GET /refunds` reconciliation on retries and crash recovery.
+
+## 3. Model Choice & Monthly Cost Estimate (1M msgs/day = 30M msgs/month)
+
+| Component | Routing Assumption | Monthly Cost (Est.) | Per Message |
+| --- | --- | ---: | ---: |
+| Deterministic safety/FAQ/lookup (~25%) | Injection blocks, social eng., exact FAQs | **$0** | $0.00000 |
+| Tier 1: Gemini 2.5 Flash (~68%) | ~450 in + ~90 out tokens (`$0.30/$2.50` per 1M) | **$7,344** | $0.00024 |
+| Tier 2: DeepSeek Chat (~7% failover/long tail) | ~450 in + ~90 out tokens (`$0.27/$1.10` per 1M) | **$463** | $0.00002 |
+| Voice STT: `gemini-transcribe-1` (~5% voice notes) | 1.5M notes × ~15s (`~$0.0032/min`) | **$1,200** | $0.00004 |
+| Vision damage check (~2% refund photos) | 600k photos × `~$0.0005` | **$300** | $0.00001 |
+| Infra (Postgres HA, Redis, API/worker pods, R2, obs) | Managed PG + compute + R2 + Grafana/OTel | **~$3,200** | $0.00011 |
+| **Total (30M msgs/month)** | | **~$12,507 / mo** | **$0.00042** |
+
+At **$0.00042/msg**, we sit **12× under the $0.005/msg budget**, leaving wide headroom for prompt growth, Eid bursts, or upgrading hard refund cases to a stronger reasoning model.
+
+## 4. Monitoring & Rollback
+
+- **Golden signals per tenant:** p50/p95/p99 latency, fallback tier ratio (Tier 1 vs. 2 vs. 3), average cost/msg vs. `$0.005`, payment timeout/429 rate, duplicate-refund invariant (must always be `0`), and pending approval SLA breaches.
+- **Alerting:** PagerDuty/Telegram on any cross-tenant assertion failure, `failed_manual_review` spike, worker heartbeat loss (>60s), or Tier 1 error rate >10%.
+- **Rollback & CI gate:** GitHub Actions runs the automated evaluation + red-team suite before pushing SHA-tagged images. Production deploys pull the new tag, run backward-compatible (expand/contract) migrations, verify `/readyz`, and automatically revert `IMAGE_TAG` to `.last_good_tag` if health checks fail.
+
+## 5. Two Choices We Are Least Sure About
+
+1. **Shared RLS schema vs. dedicated DBs for regulated enterprise tenants:** RLS with `NOBYPASSRLS` is fast, cheap, and operationally simple at 200 brands, *but* one catastrophic misconfiguration (e.g., an admin endpoint accidentally running under the migrator role) would expose multiple brands at once. Enterprise clients with strict compliance audits may eventually demand physical database separation.
+2. **Synchronous `POST /webhook` LLM call vs. pure async (`202 Accepted` + callback):** The assignment requires returning the reply synchronously from `POST /webhook`, which ties API worker threads to LLM latency (up to 8s during Gemini slowness). At 120 peak RPS, switching channel webhooks to `202 Accepted` + outbound reply webhook will cut tail-latency pressure dramatically — we would validate which channels accept async replies before locking the v2 contract.
