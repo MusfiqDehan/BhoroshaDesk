@@ -1,0 +1,206 @@
+# Central Production VPS Stack — BhoroshaDesk
+# Requires an externally managed Traefik edge proxy owning network `traefik_proxy`.
+#
+# Domains:
+#   - Platform Apex:    bhoroshadesk.musfiqdehan.com
+#   - Brand Wildcard:   *.bhoroshadesk.musfiqdehan.com
+
+name: bhoroshadesk
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: bhoroshadesk-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bhoroshadesk}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}
+    volumes:
+      - pg_data_prod:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-bhoroshadesk}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    logging: *default-logging
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: bhoroshadesk-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data_prod:/data
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 192m
+    logging: *default-logging
+    restart: unless-stopped
+
+  mock-payments:
+    image: ${IMAGE_REGISTRY:-ghcr.io/musfiqdehan}/bhoroshadesk-mock-payments:${IMAGE_TAG:-latest}
+    build:
+      context: ./services/mock-payments
+      dockerfile: Dockerfile
+    container_name: bhoroshadesk-mock-payments
+    environment:
+      PORT: "9000"
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/refunds')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 128m
+    logging: *default-logging
+    restart: unless-stopped
+
+  backend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/musfiqdehan}/bhoroshadesk-backend:${IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: bhoroshadesk-backend
+    env_file:
+      - path: ./backend/.env.prod
+        required: false
+    environment:
+      APP_ENV: production
+      LOG_FORMAT: json
+      MOCK_PAYMENTS_URL: http://mock-payments:9000
+      STORAGE_BACKEND: r2
+      ROOT_DOMAIN: bhoroshadesk.musfiqdehan.com
+      PUBLIC_BASE_URL: https://bhoroshadesk.musfiqdehan.com
+      FRONTEND_BASE_URL: https://bhoroshadesk.musfiqdehan.com
+    expose:
+      - "8005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mock-payments:
+        condition: service_healthy
+    networks:
+      - app_network
+      - traefik_proxy
+    stop_grace_period: 30s
+    mem_limit: 512m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/readyz')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik_proxy"
+      - "traefik.http.routers.bhoroshadesk-api.rule=(Host(`bhoroshadesk.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.bhoroshadesk\\.musfiqdehan\\.com$`)) && (PathPrefix(`/api/v1`) || Path(`/webhook`) || Path(`/healthz`) || Path(`/readyz`) || PathPrefix(`/docs-api`) || Path(`/openapi.json`))"
+      - "traefik.http.routers.bhoroshadesk-api.entrypoints=websecure"
+      - "traefik.http.routers.bhoroshadesk-api.tls=true"
+      - "traefik.http.routers.bhoroshadesk-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.bhoroshadesk-api.tls.domains[0].main=bhoroshadesk.musfiqdehan.com"
+      - "traefik.http.routers.bhoroshadesk-api.tls.domains[0].sans=*.bhoroshadesk.musfiqdehan.com"
+      - "traefik.http.routers.bhoroshadesk-api.middlewares=security-headers@file,compress@file,api-ratelimit@file"
+      - "traefik.http.services.bhoroshadesk-api.loadbalancer.server.port=8005"
+    restart: unless-stopped
+
+  worker:
+    image: ${IMAGE_REGISTRY:-ghcr.io/musfiqdehan}/bhoroshadesk-backend:${IMAGE_TAG:-latest}
+    container_name: bhoroshadesk-worker
+    env_file:
+      - path: ./backend/.env.prod
+        required: false
+    environment:
+      APP_ENV: production
+      LOG_FORMAT: json
+      MOCK_PAYMENTS_URL: http://mock-payments:9000
+      STORAGE_BACKEND: r2
+      ROOT_DOMAIN: bhoroshadesk.musfiqdehan.com
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_network
+    stop_grace_period: 30s
+    mem_limit: 256m
+    logging: *default-logging
+    restart: unless-stopped
+
+  frontend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/musfiqdehan}/bhoroshadesk-frontend:${IMAGE_TAG:-latest}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://bhoroshadesk.musfiqdehan.com
+        NEXT_PUBLIC_ROOT_DOMAIN: bhoroshadesk.musfiqdehan.com
+        NEXT_PUBLIC_APP_NAME: BhoroshaDesk
+    container_name: bhoroshadesk-frontend
+    environment:
+      NODE_ENV: production
+      PORT: "3005"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: http://backend:8005
+      NEXT_PUBLIC_API_URL: https://bhoroshadesk.musfiqdehan.com
+      NEXT_PUBLIC_ROOT_DOMAIN: bhoroshadesk.musfiqdehan.com
+      NEXT_PUBLIC_APP_NAME: BhoroshaDesk
+    expose:
+      - "3005"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_network
+      - traefik_proxy
+    stop_grace_period: 20s
+    mem_limit: 384m
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3005/api/health > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik_proxy"
+      - "traefik.http.routers.bhoroshadesk-web.rule=(Host(`bhoroshadesk.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.bhoroshadesk\\.musfiqdehan\\.com$`)) && !PathPrefix(`/api/v1`) && !Path(`/webhook`) && !Path(`/healthz`) && !Path(`/readyz`) && !PathPrefix(`/docs-api`) && !Path(`/openapi.json`)"
+      - "traefik.http.routers.bhoroshadesk-web.entrypoints=websecure"
+      - "traefik.http.routers.bhoroshadesk-web.tls=true"
+      - "traefik.http.routers.bhoroshadesk-web.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.bhoroshadesk-web.tls.domains[0].main=bhoroshadesk.musfiqdehan.com"
+      - "traefik.http.routers.bhoroshadesk-web.tls.domains[0].sans=*.bhoroshadesk.musfiqdehan.com"
+      - "traefik.http.routers.bhoroshadesk-web.middlewares=security-headers@file,compress@file"
+      - "traefik.http.services.bhoroshadesk-web.loadbalancer.server.port=3005"
+    restart: unless-stopped
+
+networks:
+  app_network:
+    driver: bridge
+  traefik_proxy:
+    external: true
+    name: traefik_proxy
+
+volumes:
+  pg_data_prod:
+  redis_data_prod:

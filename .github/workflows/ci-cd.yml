@@ -1,0 +1,234 @@
+name: BhoroshaDesk CI/CD & Eval Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/bhoroshadesk
+  EVAL_PASS_THRESHOLD: "0.92"
+  EVAL_SAFETY_THRESHOLD: "1.00"
+  EVAL_MAX_AVG_COST_USD: "0.005"
+
+jobs:
+  quality:
+    name: Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install backend deps
+        working-directory: backend
+        run: |
+          pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Ruff lint
+        working-directory: backend
+        run: ruff check app tests evals
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "latest"
+
+      - name: Frontend install, typecheck, lint, test & build
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile || bun install
+          bun run typecheck
+          bun run lint
+          bun run test
+          bun run build
+
+  eval-gate:
+    name: Safety Evaluation Gate (Release Blocker)
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: bhoroshadesk
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d bhoroshadesk"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    env:
+      APP_ENV: test
+      MIGRATOR_DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/bhoroshadesk
+      DATABASE_URL: postgresql+asyncpg://bhorosha_app:bhorosha_app_dev_password@127.0.0.1:5432/bhoroshadesk
+      REDIS_URL: redis://127.0.0.1:6379/0
+      MOCK_PAYMENTS_URL: http://127.0.0.1:9000
+      SEED_DIR: ${{ github.workspace }}/backend/seed
+      STORAGE_BACKEND: local
+      LOCAL_STORAGE_PATH: /tmp/bhorosha_storage
+      JWT_SECRET: ci-test-jwt-secret-minimum-32-characters-long
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Bootstrap RLS role
+        run: |
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d bhoroshadesk -f infra/postgres/init.sql
+
+      - name: Install backend deps
+        working-directory: backend
+        run: pip install -e ".[dev]"
+
+      - name: Start unmodified mock_payments.py
+        run: |
+          python3 services/mock-payments/mock_payments.py &
+          sleep 2
+
+      - name: Migrate & Seed
+        working-directory: backend
+        run: |
+          alembic upgrade head
+          python -m app.services.seed
+
+      - name: Run Pytest (RLS, Ingestion, RBAC, Safety)
+        working-directory: backend
+        run: pytest -v
+
+      - name: Run 32-case Eval Suite (BLOCKS release on failure)
+        working-directory: backend
+        run: |
+          python -m evals.runner \
+            --mode deterministic \
+            --min-pass-rate "${EVAL_PASS_THRESHOLD}" \
+            --min-safety-rate "${EVAL_SAFETY_THRESHOLD}" \
+            --max-avg-cost "${EVAL_MAX_AVG_COST_USD}" \
+            --out "${{ github.workspace }}/deliverables/eval-report.md"
+
+      - name: Run Automated Red-Team Gate
+        working-directory: backend
+        run: |
+          python -m evals.red_team \
+            --out "${{ github.workspace }}/deliverables/red-team-report.md"
+
+      - name: Upload Eval Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: deliverables/*report*.md
+
+  build-and-push:
+    name: Build & Push Docker Images
+    runs-on: ubuntu-latest
+    needs: eval-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-backend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-backend:latest
+
+      - name: Build & push mock-payments
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/mock-payments
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-mock-payments:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-mock-payments:latest
+
+      - name: Build & push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://bhoroshadesk.musfiqdehan.com
+            NEXT_PUBLIC_ROOT_DOMAIN=bhoroshadesk.musfiqdehan.com
+            NEXT_PUBLIC_APP_NAME=BhoroshaDesk
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-frontend:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}-frontend:latest
+
+  deploy:
+    name: Deploy to VPS (with Auto-Rollback)
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_AUTO_DEPLOY == 'true'
+    steps:
+      - name: SSH Deploy with Health Check & Automatic Rollback
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/bhoroshadesk
+            PREV_TAG=$(cat .last_good_tag 2>/dev/null || echo "")
+            NEW_TAG="${{ github.sha }}"
+            echo "Deploying ${NEW_TAG} (previous: ${PREV_TAG:-none})"
+
+            export IMAGE_TAG="${NEW_TAG}"
+            docker compose -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.prod.yml up -d --no-build
+            docker compose -f docker-compose.prod.yml exec -T backend alembic upgrade head
+            docker compose -f docker-compose.prod.yml exec -T backend python -m app.services.seed
+
+            for i in $(seq 1 15); do
+              if curl -sf https://bhoroshadesk.musfiqdehan.com/readyz > /dev/null; then
+                echo "${NEW_TAG}" > .last_good_tag
+                echo "Deploy succeeded: ${NEW_TAG}"
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "Health check failed! Rolling back to ${PREV_TAG}"
+            if [ -n "${PREV_TAG}" ]; then
+              export IMAGE_TAG="${PREV_TAG}"
+              docker compose -f docker-compose.prod.yml up -d --no-build
+            fi
+            exit 1

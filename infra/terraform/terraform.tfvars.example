@@ -1,0 +1,8 @@
+cloudflare_api_token  = "cf_api_token_replace_me"
+cloudflare_account_id = "account_id_replace_me"
+cloudflare_zone_id    = "zone_id_replace_me"
+subdomain             = "bhoroshadesk"
+vps_ip                = "203.0.113.10"
+proxied               = true
+r2_bucket_name        = "bhoroshadesk-media"
+r2_location           = "APAC"

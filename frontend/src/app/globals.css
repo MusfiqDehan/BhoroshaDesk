@@ -1,0 +1,153 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* BhoroshaDesk High-Contrast Design System
+   WCAG AA+/AAA contrast across both Light & Dark modes.
+   Warm paper ramp for landing/login; crisp graphite ramp for dashboards.
+   Fonts: Instrument Sans + Noto Sans Bengali + Geist Mono. */
+
+:root {
+  color-scheme: light;
+
+  /* Warm paper landing & auth tokens (Light) */
+  --paper-bg: #f6f3ec;
+  --paper-card: #ffffff;
+  --paper-raised: #ede7dc;
+  --paper-ink: #14110e;
+  --paper-secondary: #3d362e;
+  --paper-muted: #574e44;
+  --paper-border: rgba(20, 17, 14, 0.16);
+
+  /* Graphite dashboard tokens (Light) */
+  --app-bg: #f5f6f8;
+  --app-sidebar: #eceef1;
+  --app-card: #ffffff;
+  --app-raised: #e8ebef;
+  --app-ink: #0f1115;
+  --app-secondary: #373c44;
+  --app-muted: #505664;
+  --app-border: rgba(15, 17, 21, 0.15);
+
+  /* Brand accent & buttons (Light) */
+  --accent: #14532d;
+  --accent-hover: #0f3f22;
+  --accent-text: #14532d;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(20, 83, 45, 0.10);
+
+  --primary-btn-bg: #14110e;
+  --primary-btn-hover: #2c2620;
+  --primary-btn-ink: #ffffff;
+
+  /* Semantic (Light) */
+  --positive: #15803d;
+  --warning: #a16207;
+  --negative: #b91c1c;
+
+  /* Chart tokens (Light) */
+  --chart-stroke: #14532d;
+  --chart-fill: rgba(20, 83, 45, 0.14);
+  --chart-grid: rgba(15, 17, 21, 0.12);
+  --chart-tick: #373c44;
+
+  /* Single motion curve */
+  --ease-out-quiet: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Warm paper landing & auth tokens (Dark — synced with app theme!) */
+  --paper-bg: #131210;
+  --paper-card: #1c1a17;
+  --paper-raised: #272420;
+  --paper-ink: #f5f2eb;
+  --paper-secondary: #d4cdc2;
+  --paper-muted: #b3aa9c;
+  --paper-border: rgba(245, 242, 235, 0.16);
+
+  /* Graphite dashboard tokens (Dark) */
+  --app-bg: #111214;
+  --app-sidebar: #0b0c0e;
+  --app-card: #181a1e;
+  --app-raised: #24272d;
+  --app-ink: #f5f6f8;
+  --app-secondary: #d1d6df;
+  --app-muted: #a6aebc;
+  --app-border: rgba(245, 246, 248, 0.16);
+
+  /* Brand accent & buttons (Dark) */
+  --accent: #22c55e;
+  --accent-hover: #4ade80;
+  --accent-text: #4ade80;
+  --accent-ink: #052e16;
+  --accent-soft: rgba(34, 197, 94, 0.16);
+
+  --primary-btn-bg: #f5f2eb;
+  --primary-btn-hover: #e5dfd3;
+  --primary-btn-ink: #14110e;
+
+  /* Semantic (Dark) */
+  --positive: #4ade80;
+  --warning: #facc15;
+  --negative: #f87171;
+
+  /* Chart tokens (Dark) */
+  --chart-stroke: #4ade80;
+  --chart-fill: rgba(74, 222, 128, 0.16);
+  --chart-grid: rgba(245, 246, 248, 0.12);
+  --chart-tick: #d1d6df;
+}
+
+@theme inline {
+  --font-sans: var(--font-instrument), var(--font-bengali), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  background-color: var(--app-bg);
+  color: var(--app-ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--app-muted);
+  opacity: 0.9;
+}
+
+select option {
+  background-color: var(--app-card);
+  color: var(--app-ink);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes fadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.enter-quiet {
+  animation: fadeRise 380ms var(--ease-out-quiet) both;
+}

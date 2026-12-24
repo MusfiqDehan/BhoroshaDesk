@@ -1,0 +1,101 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { AppShell } from "@/components/app-shell";
+import { StatCard, StatusDot } from "@/components/ui/primitives";
+import { apiFetch, formatBDT, formatUSD } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+
+export default function PlatformOverviewPage() {
+  const auth = useAuth();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["platform-overview"],
+    queryFn: () => apiFetch<{ data: any }>("/api/v1/platform/overview"),
+    enabled: !auth.loading && Boolean(auth.user),
+    refetchInterval: 15_000,
+  });
+
+  const d = data?.data;
+  const t = d?.totals;
+
+  return (
+    <AppShell mode="platform" title="Platform overview" subtitle="Retail group control plane">
+      {isLoading ? (
+        <p className="text-[14px] text-[var(--app-muted)]">Loading platform metrics...</p>
+      ) : error ? (
+        <p className="text-[14px] text-[var(--negative)]">{(error as Error).message}</p>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Active brands"
+              value={String(t?.brands ?? 0)}
+              meta={`${t?.messages ?? 0} total messages`}
+            />
+            <StatCard
+              label="Avg cost per message"
+              value={formatUSD(t?.avg_cost_usd ?? 0)}
+              meta={`Target < $${(t?.cost_budget_usd ?? 0.005).toFixed(3)}`}
+              accent={(t?.avg_cost_usd ?? 0) < (t?.cost_budget_usd ?? 0.005)}
+            />
+            <StatCard
+              label="Pending approvals"
+              value={String(t?.pending_approvals ?? 0)}
+              meta={`${t?.completed_refunds ?? 0} refunded · ${t?.open_alerts ?? 0} open alerts`}
+            />
+            <StatCard
+              label="Red-team pass rate"
+              value={t?.red_team_pass_rate != null ? `${Math.round(t.red_team_pass_rate * 100)}%` : "Not run"}
+              meta="Zero-leak CI requirement"
+            />
+          </div>
+
+          <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[var(--app-border)] px-5 py-4">
+              <h2 className="text-[15px] font-medium">Brands (hard RLS boundary)</h2>
+              <Link href="/platform/tenants" className="text-[13px] text-[var(--accent)] hover:underline">
+                Manage brands
+              </Link>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="border-b border-[var(--app-border)] text-[var(--app-muted)]">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Brand</th>
+                    <th className="px-5 py-3 font-medium">Subdomain</th>
+                    <th className="px-5 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3 font-medium text-right">Branches</th>
+                    <th className="px-5 py-3 font-medium text-right">Messages</th>
+                    <th className="px-5 py-3 font-medium text-right">Avg cost</th>
+                    <th className="px-5 py-3 font-medium text-right">Refund limit</th>
+                    <th className="px-5 py-3 font-medium">Webhook HMAC</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--app-border)]">
+                  {(d?.brands || []).map((b: any) => (
+                    <tr key={b.id} className="hover:bg-[var(--app-raised)]/50">
+                      <td className="px-5 py-3 font-medium">{b.name}</td>
+                      <td className="px-5 py-3 font-mono text-[12px] text-[var(--app-muted)]">{b.subdomain}</td>
+                      <td className="px-5 py-3">
+                        <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={b.status} />
+                      </td>
+                      <td className="px-5 py-3 text-right font-mono tabular-nums">{b.branches}</td>
+                      <td className="px-5 py-3 text-right font-mono tabular-nums">{b.messages}</td>
+                      <td className="px-5 py-3 text-right font-mono tabular-nums">{formatUSD(b.avg_cost_usd)}</td>
+                      <td className="px-5 py-3 text-right font-mono tabular-nums">{formatBDT(b.auto_refund_limit_bdt)}</td>
+                      <td className="px-5 py-3 font-mono text-[12px] text-[var(--app-secondary)]">
+                        {b.webhook_hmac_required ? "Enforced" : "Open (demo)"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}
