@@ -1,0 +1,171 @@
+name: bhoroshadesk-local
+
+x-backend-env: &backend-env
+  APP_ENV: local
+  LOG_FORMAT: console
+  DATABASE_URL: postgresql+asyncpg://bhorosha_app:bhorosha_app_dev_password@postgres:5432/bhoroshadesk
+  MIGRATOR_DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/bhoroshadesk
+  REDIS_URL: redis://redis:6379/0
+  MOCK_PAYMENTS_URL: http://mock-payments:9000
+  STORAGE_BACKEND: local
+  LOCAL_STORAGE_PATH: /app/storage
+  PUBLIC_BASE_URL: http://localhost:8005
+  FRONTEND_BASE_URL: http://localhost:3005
+  ROOT_DOMAIN: localhost
+  SEED_DIR: /app/seed
+  JWT_SECRET: ${JWT_SECRET:-bhoroshadesk-local-dev-secret-change-in-production-32chars}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+  GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-2.5-flash}
+  GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-transcribe-1}
+  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+  DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+  AUTO_REFUND_LIMIT_BDT: ${AUTO_REFUND_LIMIT_BDT:-2000}
+  CORS_ORIGINS: http://localhost:3005,http://127.0.0.1:3005,http://aurora.localhost:3005,http://bytekart.localhost:3005,http://greenleaf.localhost:3005
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: bhoroshadesk-postgres-local
+    environment:
+      POSTGRES_DB: bhoroshadesk
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5435:5432"
+    volumes:
+      - pg_data_local:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bhoroshadesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: bhoroshadesk-redis-local
+    ports:
+      - "6385:6379"
+    volumes:
+      - redis_data_local:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  mock-payments:
+    build:
+      context: ./services/mock-payments
+      dockerfile: Dockerfile
+    container_name: bhoroshadesk-mock-payments-local
+    ports:
+      - "9005:9000"
+    environment:
+      PORT: "9000"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/refunds')\""]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: bhoroshadesk-backend-local
+    env_file:
+      - path: ./backend/.env.local
+        required: false
+    environment:
+      <<: *backend-env
+    ports:
+      - "8005:8005"
+    volumes:
+      - ./backend:/app
+      - backend_storage_local:/app/storage
+      - ./deliverables:/deliverables
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mock-payments:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic upgrade head && python -m app.services.seed && exec uvicorn app.main:app --host 0.0.0.0 --port 8005 --reload"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/healthz')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: bhoroshadesk-worker-local
+    env_file:
+      - path: ./backend/.env.local
+        required: false
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./backend:/app
+      - backend_storage_local:/app/storage
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: ["python", "-m", "app.worker"]
+    stop_grace_period: 25s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: bhoroshadesk-frontend-local
+    ports:
+      - "3005:3005"
+    environment:
+      NODE_ENV: development
+      PORT: "3005"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: http://backend:8005
+      NEXT_PUBLIC_API_URL: http://localhost:8005
+      NEXT_PUBLIC_ROOT_DOMAIN: localhost
+      NEXT_PUBLIC_APP_NAME: BhoroshaDesk
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules_local:/app/node_modules
+      - frontend_next_cache_local:/app/.next
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: bhoroshadesk-ollama-local
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data_local:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  pg_data_local:
+  redis_data_local:
+  backend_storage_local:
+  frontend_node_modules_local:
+  frontend_next_cache_local:
+  ollama_data_local:
