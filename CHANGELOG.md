@@ -2,6 +2,12 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.0.1](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.0.0...v1.0.1) (2026-12-25)
+
+### Bug Fixes
+- **ci:** handle single-line commits without body in release parser ([`4c02200`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/4c02200b338453e426dcb3bb98657d84182c0abc66a3f6ae4742ce5d6e4cffd9))
+- **frontend:** ensure public directory exists in production Dockerfile ([`45daac3`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/45daac3cf0f21fcbcb88072412ec17f1cdd26460613dd8b356bc625cadcc08b4))
+
 ## v1.0.0 (2026-12-25)
 
 ### Features
