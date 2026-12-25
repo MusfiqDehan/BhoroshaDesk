@@ -367,7 +367,17 @@ jobs:
             export IMAGE_TAG="${NEW_TAG}"
             COMPOSE="docker compose --env-file .env.prod -f docker-compose.prod.yml"
 
-            ${COMPOSE} pull
+            for attempt in 1 2 3; do
+              if ${COMPOSE} pull; then
+                break
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                echo "Image pull failed after 3 attempts" >&2
+                exit 1
+              fi
+              echo "Pull attempt ${attempt} failed; retrying in 5s..."
+              sleep 5
+            done
             ${COMPOSE} up -d --no-build --wait postgres redis mock-payments
             ${COMPOSE} run --rm --no-deps backend sh -c "alembic upgrade head && python -m app.services.seed"
             ${COMPOSE} up -d --no-build --remove-orphans
