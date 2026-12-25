@@ -3,6 +3,7 @@ from app.models.access import (
     Permission,
     Plan,
     PlanFeature,
+    RefreshToken,
     Role,
     RolePermission,
     TenantFeatureOverride,
@@ -11,6 +12,7 @@ from app.models.access import (
 )
 from app.models.attachments import MediaAsset
 from app.models.audit import AlertEvent, AuditLog, RedTeamRun
+from app.models.customers import Customer
 from app.models.messaging import Conversation, WebhookEvent
 from app.models.orders import Order, OrderIngestionIssue, OrderIngestionRun
 from app.models.policies import BrandPolicy
@@ -23,6 +25,7 @@ __all__ = [
     "Branch",
     "BrandPolicy",
     "Conversation",
+    "Customer",
     "FeatureDefinition",
     "MediaAsset",
     "Order",
@@ -32,6 +35,7 @@ __all__ = [
     "Plan",
     "PlanFeature",
     "RedTeamRun",
+    "RefreshToken",
     "RefundJob",
     "RefundRequest",
     "Role",
