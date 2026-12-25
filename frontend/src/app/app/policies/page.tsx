@@ -1,12 +1,26 @@
 "use client";
 
 import React, { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import {
+  CursorPagination,
+  TableToolbar,
+  useCursorPagination,
+  useDebouncedValue,
+} from "@/components/ui/data-controls";
+import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp } from "@/components/ui/primitives";
-import { apiFetch } from "@/lib/api";
+import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+
+const POLICY_STATUS_OPTIONS = [
+  { value: "all", label: "All status" },
+  { value: "active", label: "Active" },
+  { value: "scheduled", label: "Scheduled" },
+  { value: "inactive", label: "Inactive" },
+];
 
 export default function PoliciesPage() {
   const auth = useAuth();
@@ -14,11 +28,21 @@ export default function PoliciesPage() {
   const [title, setTitle] = useState("");
   const [contentMd, setContentMd] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 16));
+  const [status, setStatus] = useState("all");
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const pager = useCursorPagination(JSON.stringify([auth.activeTenantSlug, status, debouncedSearch]), 10);
 
-  const { data } = useQuery({
-    queryKey: ["tenant-policies", auth.activeTenantSlug],
-    queryFn: () => apiFetch<{ data: any[] }>("/api/v1/tenants/current/policies"),
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ["tenant-policies", auth.activeTenantSlug, status, debouncedSearch, pager.cursor, pager.direction],
+    queryFn: () => {
+      const params = pager.applyToParams(new URLSearchParams());
+      params.set("status", status);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+      return apiFetch<ApiEnvelope<any[]>>(`/api/v1/tenants/current/policies?${params.toString()}`);
+    },
     enabled: !auth.loading && Boolean(auth.user),
+    placeholderData: keepPreviousData,
   });
 
   const publishMut = useMutation({
@@ -42,25 +66,66 @@ export default function PoliciesPage() {
   });
 
   const policies = data?.data || [];
+  const pagination = data?.meta?.pagination;
+  const hasFilters = Boolean(search.trim() || status !== "all");
 
   return (
     <AppShell mode="tenant" title="Brand policies" subtitle="Versioned with effective dates — zero redeploy">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 space-y-4">
-          {policies.map((p: any) => (
-            <div key={p.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[15px] font-medium">{p.title}</h2>
-                <ReceiptStamp text={`${p.version_tag} · sha:${p.checksum.slice(0, 8)}`} />
+        <div className="lg:col-span-7">
+          <TableToolbar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search title, tag, or markdown"
+            hasActiveFilters={hasFilters}
+            onReset={() => {
+              setSearch("");
+              setStatus("all");
+            }}
+            filters={
+              <SelectDropdown
+                ariaLabel="Filter by policy status"
+                className="w-36"
+                value={status}
+                onChange={setStatus}
+                options={POLICY_STATUS_OPTIONS}
+              />
+            }
+          />
+
+          <div className="space-y-4">
+            {isLoading ? (
+              <p className="text-[14px] text-[var(--app-secondary)]">Loading policies...</p>
+            ) : policies.length === 0 ? (
+              <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-8 text-center text-[14px] text-[var(--app-secondary)]">
+                No policies match the current search or filters.
               </div>
-              <p className="mt-1 font-mono text-[12px] text-[var(--app-muted)]">
-                Effective from {new Date(p.effective_from).toUTCString()}
-              </p>
-              <pre className="mt-3 whitespace-pre-wrap rounded-[8px] bg-[var(--app-raised)] p-3.5 font-sans text-[13px] leading-6 text-[var(--app-secondary)]">
-                {p.content_md}
-              </pre>
-            </div>
-          ))}
+            ) : (
+              policies.map((p: any) => (
+                <div key={p.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-[15px] font-medium">{p.title}</h2>
+                    <ReceiptStamp text={`${p.version_tag} · sha:${p.checksum.slice(0, 8)}`} />
+                  </div>
+                  <p className="mt-1 font-mono text-[12px] text-[var(--app-muted)]">
+                    Effective from {new Date(p.effective_from).toUTCString()}
+                  </p>
+                  <pre className="mt-3 whitespace-pre-wrap rounded-[8px] bg-[var(--app-raised)] p-3.5 font-sans text-[13px] leading-6 text-[var(--app-secondary)]">
+                    {p.content_md}
+                  </pre>
+                </div>
+              ))
+            )}
+          </div>
+
+          <CursorPagination
+            pagination={pagination}
+            page={pager.page}
+            isFetching={isFetching}
+            onFirst={pager.goFirst}
+            onPrev={pager.goPrev}
+            onNext={pager.goNext}
+          />
         </div>
 
         {auth.hasPermission("policies.write") && (
