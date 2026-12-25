@@ -2,6 +2,11 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.0.2](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.0.1...v1.0.2) (2026-12-25)
+
+### Bug Fixes
+- **deploy:** use psql stdin heredoc for APP_DB_PASSWORD and add pull retries ([`457c382`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/457c38246f50fd418dcff8d025592ebb80a600dfc02040b564ddf79d3f38db11))
+
 ## [v1.0.1](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.0.0...v1.0.1) (2026-12-25)
 
 ### Bug Fixes
