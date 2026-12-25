@@ -106,7 +106,7 @@ export default function LandingPage() {
             <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
             <span>BhoroshaDesk</span>
           </Link>
-          <nav className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[var(--paper-secondary)]">
+          <nav className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[var(--paper-ink)]/85">
             <a href="#features" className="hover:text-[var(--paper-ink)] transition-colors">Features</a>
             <a href="#architecture" className="hover:text-[var(--paper-ink)] transition-colors">Safety</a>
             <a href="#pricing" className="hover:text-[var(--paper-ink)] transition-colors">Pricing</a>
@@ -115,7 +115,7 @@ export default function LandingPage() {
             <ThemeToggle surface="paper" />
             <Link
               href="/login"
-              className="text-[14px] font-medium text-[var(--paper-secondary)] hover:text-[var(--paper-ink)] transition-colors"
+              className="text-[14px] font-medium text-[var(--paper-ink)]/85 hover:text-[var(--paper-ink)] transition-colors"
             >
               Sign in
             </Link>
