@@ -1,12 +1,39 @@
 "use client";
 
 import React, { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import {
+  CursorPagination,
+  TableToolbar,
+  useCursorPagination,
+  useDebouncedValue,
+} from "@/components/ui/data-controls";
+import { PasswordInput, SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot } from "@/components/ui/primitives";
-import { apiFetch, formatBDT } from "@/lib/api";
+import { type ApiEnvelope, apiFetch, formatBDT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "All status" },
+  { value: "active", label: "Active" },
+  { value: "suspended", label: "Suspended" },
+  { value: "read_only", label: "Read only" },
+];
+
+const HMAC_OPTIONS = [
+  { value: "all", label: "All HMAC" },
+  { value: "required", label: "Enforced" },
+  { value: "open", label: "Open (demo)" },
+];
+
+const CATEGORY_OPTIONS = [
+  { value: "fashion", label: "Fashion" },
+  { value: "electronics", label: "Electronics" },
+  { value: "grocery", label: "Grocery" },
+  { value: "retail", label: "General retail" },
+];
 
 export default function PlatformTenantsPage() {
   const auth = useAuth();
@@ -14,11 +41,24 @@ export default function PlatformTenantsPage() {
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("retail");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [hmac, setHmac] = useState("all");
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const pager = useCursorPagination(JSON.stringify([status, hmac, debouncedSearch]), 10);
 
-  const { data } = useQuery({
-    queryKey: ["platform-tenants"],
-    queryFn: () => apiFetch<{ data: any[] }>("/api/v1/platform/tenants"),
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ["platform-tenants", status, hmac, debouncedSearch, pager.cursor, pager.direction],
+    queryFn: () => {
+      const params = pager.applyToParams(new URLSearchParams());
+      params.set("hmac", hmac);
+      if (status) params.set("status", status);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+      return apiFetch<ApiEnvelope<any[]>>(`/api/v1/platform/tenants?${params.toString()}`);
+    },
     enabled: !auth.loading && Boolean(auth.user),
+    placeholderData: keepPreviousData,
   });
 
   const createMut = useMutation({
@@ -43,12 +83,13 @@ export default function PlatformTenantsPage() {
         method: "PATCH",
         body: JSON.stringify(payload),
       }),
-    onSuccess: (res: any) => {
-      toast.success(
-        res.data.new_webhook_secret
-          ? `Updated. New HMAC secret: ${res.data.new_webhook_secret.slice(0, 12)}...`
-          : "Brand settings updated"
-      );
+    onSuccess: (res: any, variables) => {
+      if (res.data.new_webhook_secret) {
+        setRevealedSecrets((prev) => ({ ...prev, [variables.id]: res.data.new_webhook_secret }));
+        toast.success("New HMAC secret generated — reveal or copy it below.");
+      } else {
+        toast.success("Brand settings updated");
+      }
       qc.invalidateQueries({ queryKey: ["platform-tenants"] });
       qc.invalidateQueries({ queryKey: ["platform-overview"] });
     },
@@ -56,69 +97,167 @@ export default function PlatformTenantsPage() {
   });
 
   const tenants = data?.data || [];
+  const pagination = data?.meta?.pagination;
+  const hasFilters = Boolean(search.trim() || status || hmac !== "all");
 
   return (
     <AppShell mode="platform" title="Brands & security" subtitle="Subdomains, refund limits & webhook HMAC controls">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8 space-y-4">
-          {tenants.map((t: any) => (
-            <div key={t.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-3">
-                    <h3 className="text-[16px] font-medium">{t.name}</h3>
-                    <StatusDot tone={t.status === "active" ? "positive" : "warning"} label={t.status} />
-                  </div>
-                  <p className="mt-1 font-mono text-[12px] text-[var(--app-muted)]">
-                    slug:{t.slug} · {t.subdomain} · {t.branch_count} branches · plan:{t.plan_code}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[12px] text-[var(--app-muted)]">Auto-refund limit</p>
-                  <p className="font-mono text-[16px] font-medium tabular-nums">{formatBDT(t.auto_refund_limit_bdt)}</p>
-                </div>
-              </div>
+        <div className="lg:col-span-8">
+          <TableToolbar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search brand name, slug, subdomain"
+            hasActiveFilters={hasFilters}
+            onReset={() => {
+              setSearch("");
+              setStatus("");
+              setHmac("all");
+            }}
+            filters={
+              <>
+                <SelectDropdown
+                  ariaLabel="Filter brands by status"
+                  className="w-36"
+                  value={status}
+                  onChange={setStatus}
+                  options={STATUS_OPTIONS}
+                />
+                <SelectDropdown
+                  ariaLabel="Filter brands by HMAC"
+                  className="w-36"
+                  value={hmac}
+                  onChange={setHmac}
+                  options={HMAC_OPTIONS}
+                />
+              </>
+            }
+          />
 
-              <div className="mt-4 flex flex-wrap items-center gap-2 pt-4 border-t border-[var(--app-border)]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateMut.mutate({
-                      id: t.id,
-                      payload: { webhook_hmac_required: !t.webhook_hmac_required },
-                    })
-                  }
-                  className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
-                >
-                  HMAC: {t.webhook_hmac_required ? "Required (turn off)" : "Open (enforce)"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateMut.mutate({
-                      id: t.id,
-                      payload: { status: t.status === "active" ? "suspended" : "active" },
-                    })
-                  }
-                  className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
-                >
-                  {t.status === "active" ? "Suspend brand" : "Activate brand"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateMut.mutate({
-                      id: t.id,
-                      payload: { auto_refund_limit_bdt: t.auto_refund_limit_bdt === 2000 ? 1000 : 2000 },
-                    })
-                  }
-                  className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
-                >
-                  Toggle limit (1,000 / 2,000)
-                </button>
+          <div className="space-y-4">
+            {isLoading ? (
+              <p className="text-[14px] text-[var(--app-secondary)]">Loading brands...</p>
+            ) : tenants.length === 0 ? (
+              <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-8 text-center text-[14px] text-[var(--app-secondary)]">
+                No brands match the current search or filters.
               </div>
-            </div>
-          ))}
+            ) : (
+              tenants.map((t: any) => {
+                const freshSecret = revealedSecrets[t.id];
+                return (
+                  <div key={t.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-3">
+                          <h3 className="text-[16px] font-medium">{t.name}</h3>
+                          <StatusDot tone={t.status === "active" ? "positive" : "warning"} label={t.status} />
+                        </div>
+                        <p className="mt-1 font-mono text-[12px] text-[var(--app-muted)]">
+                          slug:{t.slug} · {t.subdomain} · {t.branch_count} branches · plan:{t.plan_code}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[12px] text-[var(--app-muted)]">Auto-refund limit</p>
+                        <p className="font-mono text-[16px] font-medium tabular-nums">
+                          {formatBDT(t.auto_refund_limit_bdt)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {freshSecret && (
+                      <div className="mt-4 rounded-[10px] border border-[var(--accent)]/35 bg-[var(--accent-soft)] p-3.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[12.5px] font-medium text-[var(--accent-text)]">
+                            Webhook HMAC secret (shown once — save it securely)
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedSecrets((prev) => {
+                                const next = { ...prev };
+                                delete next[t.id];
+                                return next;
+                              })
+                            }
+                            className="text-[12px] text-[var(--app-secondary)] hover:text-[var(--app-ink)]"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                        <PasswordInput
+                          ariaLabel="Webhook HMAC secret"
+                          value={freshSecret}
+                          readOnly
+                          allowCopy
+                          inputClassName="h-9 font-mono text-[12.5px] bg-[var(--app-card)]"
+                        />
+                      </div>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center gap-2 pt-4 border-t border-[var(--app-border)]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateMut.mutate({
+                            id: t.id,
+                            payload: { webhook_hmac_required: !t.webhook_hmac_required },
+                          })
+                        }
+                        className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
+                      >
+                        HMAC: {t.webhook_hmac_required ? "Required (turn off)" : "Open (enforce)"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateMut.mutate({
+                            id: t.id,
+                            payload: { rotate_webhook_secret: true },
+                          })
+                        }
+                        className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
+                      >
+                        Rotate secret
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateMut.mutate({
+                            id: t.id,
+                            payload: { status: t.status === "active" ? "suspended" : "active" },
+                          })
+                        }
+                        className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
+                      >
+                        {t.status === "active" ? "Suspend brand" : "Activate brand"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateMut.mutate({
+                            id: t.id,
+                            payload: { auto_refund_limit_bdt: t.auto_refund_limit_bdt === 2000 ? 1000 : 2000 },
+                          })
+                        }
+                        className="h-8 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[12px] hover:bg-[var(--app-raised)]"
+                      >
+                        Toggle limit (1,000 / 2,000)
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <CursorPagination
+            pagination={pagination}
+            page={pager.page}
+            isFetching={isFetching}
+            onFirst={pager.goFirst}
+            onPrev={pager.goPrev}
+            onNext={pager.goNext}
+          />
         </div>
 
         <form
@@ -144,16 +283,12 @@ export default function PlatformTenantsPage() {
             onChange={(e) => setName(e.target.value)}
             className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
           />
-          <select
+          <SelectDropdown
+            ariaLabel="Brand category"
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
-          >
-            <option value="fashion">Fashion</option>
-            <option value="electronics">Electronics</option>
-            <option value="grocery">Grocery</option>
-            <option value="retail">General retail</option>
-          </select>
+            onChange={setCategory}
+            options={CATEGORY_OPTIONS}
+          />
           <button
             type="submit"
             disabled={createMut.isPending}
