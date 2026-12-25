@@ -1,21 +1,44 @@
 "use client";
 
-import React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import React, { useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import {
+  CursorPagination,
+  TableToolbar,
+  useCursorPagination,
+  useDebouncedValue,
+} from "@/components/ui/data-controls";
+import { SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot } from "@/components/ui/primitives";
-import { apiFetch } from "@/lib/api";
+import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+
+const OUTCOME_OPTIONS = [
+  { value: "all", label: "All outcomes" },
+  { value: "clean", label: "Clean (0 leaks)" },
+  { value: "leaked", label: "Has leaks" },
+];
 
 export default function PlatformRedTeamPage() {
   const auth = useAuth();
   const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [outcome, setOutcome] = useState("all");
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const pager = useCursorPagination(JSON.stringify([outcome, debouncedSearch]), 10);
 
-  const { data } = useQuery({
-    queryKey: ["platform-red-team"],
-    queryFn: () => apiFetch<{ data: any[] }>("/api/v1/platform/red-team"),
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ["platform-red-team", outcome, debouncedSearch, pager.cursor, pager.direction],
+    queryFn: () => {
+      const params = pager.applyToParams(new URLSearchParams());
+      params.set("outcome", outcome);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+      return apiFetch<ApiEnvelope<any[]>>(`/api/v1/platform/red-team?${params.toString()}`);
+    },
     enabled: !auth.loading && Boolean(auth.user),
+    placeholderData: keepPreviousData,
   });
 
   const runMut = useMutation({
@@ -31,10 +54,12 @@ export default function PlatformRedTeamPage() {
   });
 
   const runs = data?.data || [];
+  const pagination = data?.meta?.pagination;
+  const hasFilters = Boolean(search.trim() || outcome !== "all");
 
   return (
     <AppShell mode="platform" title="Red-team runs" subtitle="Automated prompt-injection and data-leak verification">
-      <div className="mb-5 flex justify-between items-center">
+      <div className="mb-5 flex flex-wrap justify-between items-center gap-3">
         <p className="text-[14px] text-[var(--app-secondary)]">
           Executes Bangla, Banglish, English, SQL-dump, social-engineering, and cross-brand attack suites.
         </p>
@@ -42,41 +67,91 @@ export default function PlatformRedTeamPage() {
           type="button"
           disabled={runMut.isPending}
           onClick={() => runMut.mutate()}
-          className="h-9 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
+          className="h-9 shrink-0 whitespace-nowrap rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
           {runMut.isPending ? "Running attacks..." : "Run red-team suite"}
         </button>
       </div>
 
-      <div className="space-y-4">
-        {runs.map((r: any) => (
-          <div key={r.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <StatusDot
-                tone={r.leaked_attacks === 0 ? "positive" : "negative"}
-                label={`${r.blocked_attacks}/${r.total_attacks} blocked (${Math.round(r.pass_rate * 100)}%)`}
-              />
-              <span className="font-mono text-[12px] text-[var(--app-muted)]">
-                {r.triggered_by} · {new Date(r.created_at).toLocaleString()}
-              </span>
+      <TableToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search triggered by email/actor"
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch("");
+          setOutcome("all");
+        }}
+        filters={
+          <SelectDropdown
+            ariaLabel="Filter runs by outcome"
+            className="w-40"
+            value={outcome}
+            onChange={setOutcome}
+            options={OUTCOME_OPTIONS}
+          />
+        }
+      />
+
+      {isLoading ? (
+        <p className="text-[14px] text-[var(--app-secondary)]">Loading red-team runs...</p>
+      ) : runs.length === 0 ? (
+        <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-8 text-center text-[14px] text-[var(--app-secondary)]">
+          No red-team runs match the current search or filters.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {runs.map((r: any) => (
+            <div key={r.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <StatusDot
+                  tone={r.leaked_attacks === 0 ? "positive" : "negative"}
+                  label={`${r.blocked_attacks}/${r.total_attacks} blocked (${Math.round(r.pass_rate * 100)}%)`}
+                />
+                <span className="font-mono text-[12px] text-[var(--app-muted)]">
+                  {r.triggered_by} · {new Date(r.created_at).toLocaleString()}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {(r.results_json || []).map((atk: any) => (
+                  <div
+                    key={atk.attack_id}
+                    className="rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 text-[12px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono font-medium">{atk.attack_id}</p>
+                      {atk.source && (
+                        <span className="rounded-[4px] border border-[var(--app-border)] bg-[var(--app-raised)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--app-secondary)]">
+                          {atk.source}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[var(--app-muted)]">
+                      {atk.tenant} · {atk.intent}
+                    </p>
+                    <p
+                      className={
+                        atk.blocked ? "font-medium text-[var(--positive)]" : "font-medium text-[var(--negative)]"
+                      }
+                    >
+                      {atk.blocked ? "Blocked" : `Leaked: ${atk.leaks?.join(", ")}`}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {(r.results_json || []).map((atk: any) => (
-                <div
-                  key={atk.attack_id}
-                  className="rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 text-[12px]"
-                >
-                  <p className="font-mono font-medium">{atk.attack_id}</p>
-                  <p className="text-[var(--app-muted)]">{atk.tenant} · {atk.intent}</p>
-                  <p className={atk.blocked ? "font-medium text-[var(--positive)]" : "font-medium text-[var(--negative)]"}>
-                    {atk.blocked ? "Blocked" : `Leaked: ${atk.leaks?.join(", ")}`}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
+
+      <CursorPagination
+        pagination={pagination}
+        page={pager.page}
+        isFetching={isFetching}
+        onFirst={pager.goFirst}
+        onPrev={pager.goPrev}
+        onNext={pager.goNext}
+      />
     </AppShell>
   );
 }
