@@ -1,12 +1,25 @@
 "use client";
 
 import React, { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import {
+  CursorPagination,
+  TableToolbar,
+  useCursorPagination,
+  useDebouncedValue,
+} from "@/components/ui/data-controls";
+import { SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot } from "@/components/ui/primitives";
-import { apiFetch } from "@/lib/api";
+import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+
+const BRANCH_STATUS_OPTIONS = [
+  { value: "all", label: "All status" },
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
 
 export default function BranchesPage() {
   const auth = useAuth();
@@ -15,11 +28,21 @@ export default function BranchesPage() {
   const [name, setName] = useState("");
   const [city, setCity] = useState("Dhaka");
   const [address, setAddress] = useState("");
+  const [status, setStatus] = useState("all");
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const pager = useCursorPagination(JSON.stringify([auth.activeTenantSlug, status, debouncedSearch]), 10);
 
-  const { data } = useQuery({
-    queryKey: ["tenant-branches", auth.activeTenantSlug],
-    queryFn: () => apiFetch<{ data: any[] }>("/api/v1/tenants/current/branches"),
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: ["tenant-branches", auth.activeTenantSlug, status, debouncedSearch, pager.cursor, pager.direction],
+    queryFn: () => {
+      const params = pager.applyToParams(new URLSearchParams());
+      params.set("status", status);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+      return apiFetch<ApiEnvelope<any[]>>(`/api/v1/tenants/current/branches?${params.toString()}`);
+    },
     enabled: !auth.loading && Boolean(auth.user),
+    placeholderData: keepPreviousData,
   });
 
   const createMut = useMutation({
@@ -39,21 +62,62 @@ export default function BranchesPage() {
   });
 
   const branches = data?.data || [];
+  const pagination = data?.meta?.pagination;
+  const hasFilters = Boolean(search.trim() || status !== "all");
 
   return (
     <AppShell mode="tenant" title="Branches" subtitle="Physical hubs scoped under this brand">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 grid grid-cols-1 gap-4 sm:grid-cols-2 h-fit">
-          {branches.map((b: any) => (
-            <div key={b.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[12px] text-[var(--app-muted)]">{b.code}</span>
-                <StatusDot tone={b.is_active ? "positive" : "neutral"} label={b.is_default ? "Default hub" : "Active"} />
-              </div>
-              <h3 className="mt-2 text-[15px] font-medium">{b.name}</h3>
-              <p className="mt-1 text-[13px] text-[var(--app-secondary)]">{b.address || b.city}</p>
+        <div className="lg:col-span-7">
+          <TableToolbar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search code, name, city, address"
+            hasActiveFilters={hasFilters}
+            onReset={() => {
+              setSearch("");
+              setStatus("all");
+            }}
+            filters={
+              <SelectDropdown
+                ariaLabel="Filter by branch status"
+                className="w-36"
+                value={status}
+                onChange={setStatus}
+                options={BRANCH_STATUS_OPTIONS}
+              />
+            }
+          />
+
+          {isLoading ? (
+            <p className="text-[14px] text-[var(--app-secondary)]">Loading branches...</p>
+          ) : branches.length === 0 ? (
+            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-8 text-center text-[14px] text-[var(--app-secondary)]">
+              No branches match the current search or filters.
             </div>
-          ))}
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 h-fit">
+              {branches.map((b: any) => (
+                <div key={b.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[12px] text-[var(--app-muted)]">{b.code}</span>
+                    <StatusDot tone={b.is_active ? "positive" : "neutral"} label={b.is_default ? "Default hub" : b.is_active ? "Active" : "Inactive"} />
+                  </div>
+                  <h3 className="mt-2 text-[15px] font-medium">{b.name}</h3>
+                  <p className="mt-1 text-[13px] text-[var(--app-secondary)]">{b.address || b.city}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <CursorPagination
+            pagination={pagination}
+            page={pager.page}
+            isFetching={isFetching}
+            onFirst={pager.goFirst}
+            onPrev={pager.goPrev}
+            onNext={pager.goNext}
+          />
         </div>
 
         {auth.hasPermission("branches.manage") && (
