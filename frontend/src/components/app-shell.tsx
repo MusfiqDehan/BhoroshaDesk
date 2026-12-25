@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -8,6 +8,7 @@ import {
   Building2,
   CheckSquare,
   FileText,
+  Inbox,
   Layers,
   LogOut,
   Menu,
@@ -22,6 +23,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/primitives";
+import { SelectDropdown } from "@/components/ui/form-controls";
 
 interface NavItem {
   label: string;
@@ -33,6 +35,7 @@ interface NavItem {
 const TENANT_NAV: NavItem[] = [
   { label: "Overview", href: "/app", icon: Activity, permission: "analytics.read" },
   { label: "Approvals", href: "/app/approvals", icon: CheckSquare, permission: "refunds.read" },
+  { label: "Inbox", href: "/app/conversations", icon: Inbox, permission: "conversations.read" },
   { label: "Simulator", href: "/app/simulator", icon: MessageSquare, permission: "simulator.use" },
   { label: "Orders", href: "/app/orders", icon: Package, permission: "orders.read" },
   { label: "Policies", href: "/app/policies", icon: FileText, permission: "policies.read" },
@@ -65,6 +68,39 @@ export function AppShell({
   const router = useRouter();
   const auth = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!auth.loading && !auth.user) {
+      router.replace(`/login?next=${encodeURIComponent(pathname || "/app")}`);
+    }
+  }, [auth.loading, auth.user, pathname, router]);
+
+  if (auth.loading || !auth.user) {
+    return (
+      <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-secondary)] flex items-center justify-center">
+        <p className="font-mono text-[13px]">Checking session...</p>
+      </div>
+    );
+  }
+
+  if (mode === "platform" && !auth.user.is_platform_admin) {
+    return (
+      <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-ink)] flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-[14px] border border-[var(--app-border)] bg-[var(--app-card)] p-6 space-y-4">
+          <h1 className="text-[18px] font-medium">Platform administrator access required</h1>
+          <p className="text-[14px] text-[var(--app-secondary)]">
+            Your account ({auth.user.email}) is scoped strictly to your brand workspace and cannot access cross-brand platform controls.
+          </p>
+          <Link
+            href="/app"
+            className="inline-flex h-9 items-center rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+          >
+            Back to Brand Desk
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const navItems = mode === "platform" ? PLATFORM_NAV : TENANT_NAV.filter((n) => !n.permission || auth.hasPermission(n.permission));
 
@@ -120,21 +156,19 @@ export function AppShell({
       {mode === "tenant" && auth.accessible_tenants.length > 0 && (
         <div className="mb-4 px-1">
           <label className="mb-1.5 block text-[12px] text-[var(--app-muted)]">Active brand</label>
-          <select
+          <SelectDropdown
+            ariaLabel="Active brand"
             value={auth.activeTenantSlug}
             disabled={!auth.user?.is_platform_admin}
-            onChange={(e) => {
-              auth.switchTenant(e.target.value);
+            onChange={(slug) => {
+              auth.switchTenant(slug);
               router.refresh();
             }}
-            className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] px-2.5 text-[13px] text-[var(--app-ink)] disabled:opacity-75"
-          >
-            {auth.accessible_tenants.map((t) => (
-              <option key={t.slug} value={t.slug}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            options={auth.accessible_tenants.map((t) => ({
+              value: t.slug,
+              label: t.name,
+            }))}
+          />
         </div>
       )}
 
