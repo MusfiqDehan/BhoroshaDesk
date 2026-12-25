@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import platform_session
 from app.models import Order, RefundRequest, Tenant
+from app.services.customers import get_or_create_customer
 from app.services.refund_worker import process_one_job
 
 
@@ -69,8 +70,10 @@ async def run_load_test(out_path: Path | None = None, concurrency: int = 50) -> 
         oid = f"ORD-LOAD-{tag}"
         async with platform_session() as session:
             aurora = (await session.execute(select(Tenant).where(Tenant.slug == "aurora"))).scalar_one()
+            cust = await get_or_create_customer(session, aurora.id, "+8801711777777")
             o = Order(
                 tenant_id=aurora.id,
+                customer_id=cust.id,
                 order_id=oid,
                 phone_raw="+8801711777777",
                 phone_e164="+8801711777777",
@@ -86,6 +89,7 @@ async def run_load_test(out_path: Path | None = None, concurrency: int = 50) -> 
             await session.flush()
             rr = RefundRequest(
                 tenant_id=aurora.id,
+                customer_id=cust.id,
                 order_ref_id=o.id,
                 order_id=oid,
                 phone_e164="+8801711777777",
