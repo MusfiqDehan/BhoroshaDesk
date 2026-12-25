@@ -26,9 +26,9 @@ SEMVER_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 CONVENTIONAL_RE = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]+)\))?(?P<bang>!)?:\s*(?P<desc>.+)$")
 
 
-def run_git(*args: str) -> str:
+def run_git(*args: str, strip: bool = True) -> str:
     res = subprocess.run(["git", *args], cwd=ROOT, text=True, capture_output=True, check=True)
-    return res.stdout.strip()
+    return res.stdout.strip() if strip else res.stdout
 
 
 def get_latest_tag() -> str | None:
@@ -39,20 +39,20 @@ def get_latest_tag() -> str | None:
     return None
 
 
-def get_commits(prev_tag: str | None) -> list[dict[str, str]]:
-    rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
-    fmt = "%H%x1f%h%x1f%s%x1f%b%x1e"
-    raw = run_git("log", "--no-merges", f"--pretty=format:{fmt}", rev_range)
+def _parse_git_log(raw: str) -> list[dict[str, str]]:
     commits: list[dict[str, str]] = []
-    for entry in raw.split("\x1e"):
+    for entry in raw.split("<<<BHOROSHA_COMMIT_END>>>"):
         entry = entry.strip()
         if not entry:
             continue
-        parts = entry.split("\x1f")
-        if len(parts) < 4:
+        parts = entry.split("<<<BHOROSHA_FIELD>>>")
+        if len(parts) < 3:
             continue
-        full_sha, short_sha, subject, body = parts[0], parts[1], parts[2].strip(), parts[3].strip()
-        if subject.startswith("chore(release):"):
+        full_sha = parts[0].strip()
+        short_sha = parts[1].strip()
+        subject = parts[2].strip()
+        body = parts[3].strip() if len(parts) > 3 else ""
+        if not subject or subject.startswith("chore(release):"):
             continue
         commits.append(
             {
@@ -62,27 +62,15 @@ def get_commits(prev_tag: str | None) -> list[dict[str, str]]:
                 "body": body,
             }
         )
+    return commits
+
+
+def get_commits(prev_tag: str | None) -> list[dict[str, str]]:
+    rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
+    fmt = "%H<<<BHOROSHA_FIELD>>>%h<<<BHOROSHA_FIELD>>>%s<<<BHOROSHA_FIELD>>>%b<<<BHOROSHA_COMMIT_END>>>"
+    commits = _parse_git_log(run_git("log", "--no-merges", f"--pretty=format:{fmt}", rev_range, strip=False))
     if not commits:
-        # Fallback to merge commit if PR was merged with only a merge commit
-        raw_all = run_git("log", f"--pretty=format:{fmt}", rev_range)
-        for entry in raw_all.split("\x1e"):
-            entry = entry.strip()
-            if not entry:
-                continue
-            parts = entry.split("\x1f")
-            if len(parts) < 4:
-                continue
-            full_sha, short_sha, subject, body = parts[0], parts[1], parts[2].strip(), parts[3].strip()
-            if subject.startswith("chore(release):"):
-                continue
-            commits.append(
-                {
-                    "full_sha": full_sha,
-                    "short_sha": short_sha,
-                    "subject": subject,
-                    "body": body,
-                }
-            )
+        commits = _parse_git_log(run_git("log", f"--pretty=format:{fmt}", rev_range, strip=False))
     return commits
 
 
