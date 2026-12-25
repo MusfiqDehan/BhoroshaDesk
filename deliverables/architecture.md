@@ -53,7 +53,7 @@ flowchart TB
 
 ## 1. Data Isolation (200 Brands)
 
-- **Shared schema + PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`):** Every tenant table carries `tenant_id UUID NOT NULL` with policies bound to `SET LOCAL app.tenant_id`. The runtime role (`bhorosha_app`) is `NOSUPERUSER NOBYPASSRLS`. Migrations run once across the shared schema (unlike schema-per-tenant, which fans out 200 migrations per release).
+- **Two-level PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`):** Every customer-owned table (`orders`, `conversations`, `webhook_events`, `refund_requests`) carries BOTH `tenant_id` and `customer_id` FKs to `customers`. The runtime role (`bhorosha_app`) is `NOSUPERUSER NOBYPASSRLS` and uses transaction-local `app.actor_scope` (`platform_admin | tenant_staff | customer`): webhook customer sessions are locked strictly to `tenant_id = app.tenant_id AND customer_id = app.customer_id`. Migrations run once across the shared schema (unlike schema-per-tenant, which fans out 200 migrations per release).
 - **Scale path:** At >50M rows/month in `webhook_events` and `audit_logs`, partition by `RANGE (created_at)` monthly and sub-index `(tenant_id, created_at DESC)`. Move enterprise "noisy neighbor" brands onto a dedicated database cluster via a tenant routing lookup table if needed.
 - **Media:** Private Cloudflare R2 bucket with tenant-prefixed keys (`tenants/{slug}/...`) and short-lived presigned URLs only.
 
