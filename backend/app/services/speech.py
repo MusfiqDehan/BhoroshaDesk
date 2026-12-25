@@ -58,22 +58,36 @@ async def transcribe_audio(
             "It may contain Bangla (Bengali script), English, or Banglish (Romanized Bangla). "
             "Preserve order IDs like ORD-2001 exactly. Return only the transcript text."
         )
-        resp = client.models.generate_content(
-            model=settings.gemini_stt_model,
-            contents=[
-                types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
-                prompt,
-            ],
-        )
+        try:
+            resp = client.models.generate_content(
+                model=settings.gemini_stt_model,
+                contents=[
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                    prompt,
+                ],
+            )
+            used_model = settings.gemini_stt_model
+        except Exception as first_exc:
+            if settings.gemini_stt_model != settings.gemini_model and "404" in str(first_exc):
+                resp = client.models.generate_content(
+                    model=settings.gemini_model,
+                    contents=[
+                        types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                        prompt,
+                    ],
+                )
+                used_model = settings.gemini_model
+            else:
+                raise
         text = (resp.text or "").strip()
         lang = "bn" if any("\u0980" <= ch <= "\u09ff" for ch in text) else "en"
-        # Approximate pricing for gemini-transcribe-1 (~$0.0032/min; avg voice note ~15s -> ~$0.0008)
+        # Approximate pricing for Gemini audio transcription (~$0.0032/min; avg ~15s -> ~$0.0008)
         est_cost = 0.0008
         return TranscriptionResult(
             text=text,
             detected_language=lang,
             confidence=0.92 if text else 0.0,
-            model_used=settings.gemini_stt_model,
+            model_used=used_model,
             cost_usd=est_cost,
             success=bool(text),
         )
