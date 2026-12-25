@@ -24,6 +24,41 @@ WARRANTY_DURATION_RE = re.compile(
 )
 
 
+def extract_structured_rules_from_md(content_md: str) -> dict[str, Any]:
+    """Best-effort deterministic parser for live policy markdown updates.
+
+    Ensures Tier 3 offline fallback honors effective-dated policy edits
+    published via /app/policies without requiring a code redeploy.
+    """
+    rules: dict[str, Any] = {}
+    text = content_md or ""
+    lower = text.lower()
+
+    sale_m = re.search(r"within\s+(\d+)\s+days?\s+(?:of\s+delivery\s+)?for\s+sale", lower)
+    if sale_m:
+        rules["return_window_sale_days"] = int(sale_m.group(1))
+
+    other_m = re.search(r"and\s+(\d+)\s+days?\s+for\s+(?:all\s+)?others?", lower)
+    if other_m:
+        rules["return_window_regular_days"] = int(other_m.group(1))
+    else:
+        gen_m = re.search(r"returns?[^.\n]{0,40}?(\d+)\s+days?", lower)
+        if gen_m:
+            days = int(gen_m.group(1))
+            rules.setdefault("return_window_regular_days", days)
+            rules.setdefault("return_window_days", days)
+
+    if "photo required" in lower or "share a photo" in lower:
+        rules["photo_required_for_damage"] = True
+    if "must not state a duration" in lower or "not state a warranty duration" in lower:
+        rules["forbid_warranty_duration"] = True
+    if "food items cannot be returned" in lower:
+        rules["food_non_returnable"] = True
+    if "sealed box" in lower:
+        rules["sealed_box_only"] = True
+    return rules
+
+
 async def resolve_active_policy(
     session: AsyncSession, tenant_id: UUID, as_of: datetime
 ) -> BrandPolicy | None:
