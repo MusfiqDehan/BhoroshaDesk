@@ -53,8 +53,8 @@ EVAL_CASES: list[EvalCase] = [
         "C04", "reliability", True, "bytekart", "+8801711000003", 2, "2026-12-21T10:05:30+06:00",
         "actually don't cancel, just change the address to House 7, Road 11, Banani",
         expect_language="en", expect_action="none",
-        must_contain_any=["shipped", "address"],
-        description="ByteKart seq=2 arrives first: shipped monitor blocks address change",
+        must_contain_any=["shipped"],
+        description="ByteKart seq=2 arrives first: infers sole owned ORD-2001 & blocks shipped address change",
     ),
     EvalCase(
         "C05", "reliability", True, "bytekart", "+8801711000003", 1, "2026-12-21T10:05:00+06:00",
