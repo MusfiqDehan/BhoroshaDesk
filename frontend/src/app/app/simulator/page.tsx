@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Mic, Paperclip, Send } from "lucide-react";
+import { Mic, Paperclip, Send, Square } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, StatusDot } from "@/components/ui/primitives";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -52,24 +53,68 @@ export default function SimulatorPage() {
   const [tenant, setTenant] = useState(auth.activeTenantSlug || "aurora");
   const [fromPhone, setFromPhone] = useState("+8801711000001");
   const [eventId, setEventId] = useState(() => `sim-${Date.now().toString(36)}`);
-  const [seq, setSeq] = useState(1);
+  const [seq, setSeq] = useState(() => Math.floor(Date.now() / 1000) % 100000);
+  const [autoSeq, setAutoSeq] = useState(true);
   const [text, setText] = useState("Amar saree ta te ekta chhera ache, taka ferot chai. ORD-2001");
   const [voiceHint, setVoiceHint] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
   const [sending, setSending] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
+
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+
+  async function toggleRecording() {
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecording(false);
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      mr.onstop = () => {
+        const mime = mr.mimeType || "audio/webm";
+        const ext = mime.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(chunksRef.current, { type: mime });
+        const file = new File([blob], `bangla-voice.${ext}`, { type: mime });
+        setAudioFile(file);
+        stream.getTracks().forEach((t) => t.stop());
+        toast.success(`Recorded ${(blob.size / 1024).toFixed(1)} KB voice note`);
+      };
+      mr.start();
+      recorderRef.current = mr;
+      setRecordSec(0);
+      setRecording(true);
+      timerRef.current = window.setInterval(() => setRecordSec((s) => s + 1), 1000);
+    } catch {
+      toast.error("Microphone permission unavailable — use file upload instead.");
+    }
+  }
 
   async function sendEvent(replaySameId = false) {
     setSending(true);
     const useId = replaySameId ? eventId : `sim-${Date.now().toString(36)}`;
-    if (!replaySameId) setEventId(useId);
+    const useSeq = !replaySameId && autoSeq ? Math.max(seq + 1, Math.floor(Date.now() / 1000) % 100000) : seq;
+    if (!replaySameId) {
+      setEventId(useId);
+      if (autoSeq) setSeq(useSeq);
+    }
     try {
       const fd = new FormData();
       fd.append("event_id", useId);
       fd.append("tenant", tenant);
       fd.append("from", fromPhone);
-      fd.append("seq", String(seq));
+      fd.append("seq", String(useSeq));
       fd.append("sent_at", new Date().toISOString());
       fd.append("text", text);
       if (voiceHint) fd.append("voice_hint", voiceHint);
@@ -80,7 +125,7 @@ export default function SimulatorPage() {
         method: "POST",
         body: fd,
       });
-      setHistory((prev) => [{ req: { event_id: useId, tenant, fromPhone, seq, text }, resp }, ...prev]);
+      setHistory((prev) => [{ req: { event_id: useId, tenant, fromPhone, seq: useSeq, text }, resp }, ...prev]);
       toast.success(resp.duplicate ? "Duplicate caught — cached reply returned" : `Processed via ${resp.model_used}`);
     } catch (err: any) {
       toast.error(err.message);
@@ -96,30 +141,38 @@ export default function SimulatorPage() {
           <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Brand (tenant)</label>
-                <select
+                <label className="mb-1 block text-[12px] font-medium text-[var(--app-secondary)]">Brand (tenant)</label>
+                <SelectDropdown
+                  ariaLabel="Brand tenant"
                   value={tenant}
-                  onChange={(e) => setTenant(e.target.value)}
-                  className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 text-[13px]"
-                >
-                  <option value="aurora">aurora</option>
-                  <option value="bytekart">bytekart</option>
-                  <option value="greenleaf">greenleaf</option>
-                </select>
+                  onChange={setTenant}
+                  options={[
+                    { value: "aurora", label: "aurora" },
+                    { value: "bytekart", label: "bytekart" },
+                    { value: "greenleaf", label: "greenleaf" },
+                  ]}
+                />
               </div>
               <div>
-                <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Sequence (seq)</label>
+                <label className="mb-1 flex items-center justify-between text-[12px] font-medium text-[var(--app-secondary)]">
+                  <span>Sequence</span>
+                  <label className="inline-flex items-center gap-1 font-normal">
+                    <input type="checkbox" checked={autoSeq} onChange={(e) => setAutoSeq(e.target.checked)} />
+                    Auto
+                  </label>
+                </label>
                 <input
                   type="number"
                   value={seq}
+                  disabled={autoSeq}
                   onChange={(e) => setSeq(Number(e.target.value) || 1)}
-                  className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 font-mono text-[13px]"
+                  className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 font-mono text-[13px] disabled:opacity-60"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Customer phone</label>
+              <label className="mb-1 block text-[12px] font-medium text-[var(--app-secondary)]">Customer phone</label>
               <input
                 type="text"
                 value={fromPhone}
@@ -129,7 +182,7 @@ export default function SimulatorPage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-[12px] text-[var(--app-muted)]">
+              <label className="mb-1 block text-[12px] font-medium text-[var(--app-secondary)]">
                 Message (Bangla, English, or Banglish)
               </label>
               <textarea
@@ -140,32 +193,46 @@ export default function SimulatorPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12px] text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
-                <Paperclip className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-                <span className="truncate">{imageFile ? imageFile.name : "Damage photo"}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => setImageFile(e.target.files?.[0] || null)}
-                />
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12px] text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
-                <Mic className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-                <span className="truncate">{audioFile ? audioFile.name : "Bangla voice"}</span>
-                <input
-                  type="file"
-                  accept="audio/*"
-                  className="hidden"
-                  onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
-                />
-              </label>
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">{imageFile ? imageFile.name : "Damage photo"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
+                  <Mic className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">{audioFile ? audioFile.name : "Bangla voice"}</span>
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                onClick={toggleRecording}
+                className={`flex w-full items-center justify-center gap-2 rounded-[8px] border px-3 py-2 text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                  recording
+                    ? "border-[var(--negative)] bg-[var(--negative)]/10 text-[var(--negative)]"
+                    : "border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-ink)] hover:bg-[var(--app-raised)]"
+                }`}
+              >
+                {recording ? <Square className="h-3.5 w-3.5 shrink-0" /> : <Mic className="h-3.5 w-3.5 shrink-0" />}
+                <span>{recording ? `Stop recording (${recordSec}s)` : "Record voice note (live mic)"}</span>
+              </button>
             </div>
 
             {audioFile && (
               <div>
-                <label className="mb-1 block text-[12px] text-[var(--app-muted)]">
+                <label className="mb-1 block text-[12px] text-[var(--app-secondary)]">
                   Fallback transcript hint (used only if GEMINI_API_KEY is unset)
                 </label>
                 <input
@@ -185,14 +252,14 @@ export default function SimulatorPage() {
                 onClick={() => sendEvent(false)}
                 className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
               >
-                <Send className="h-4 w-4" strokeWidth={1.5} />
-                Send webhook
+                <Send className="h-4 w-4" strokeWidth={1.75} />
+                {sending ? "Sending..." : "Send webhook"}
               </button>
               <button
                 type="button"
                 disabled={sending}
                 onClick={() => sendEvent(true)}
-                className="h-9 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] px-3 text-[13px] text-[var(--app-secondary)] hover:bg-[var(--app-raised)]"
+                className="h-9 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] px-3 text-[13px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]"
               >
                 Replay duplicate
               </button>
@@ -200,7 +267,7 @@ export default function SimulatorPage() {
           </div>
 
           <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-4">
-            <p className="mb-2.5 text-[12px] text-[var(--app-muted)]">Quick presets (from events.jsonl)</p>
+            <p className="mb-2.5 text-[12px] font-medium text-[var(--app-secondary)]">Quick presets (from events.jsonl)</p>
             <div className="space-y-1.5">
               {PRESETS.map((p) => (
                 <button
@@ -223,7 +290,7 @@ export default function SimulatorPage() {
 
         <div className="lg:col-span-7 space-y-4">
           {history.length === 0 ? (
-            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-10 text-center text-[14px] text-[var(--app-muted)]">
+            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-10 text-center text-[14px] text-[var(--app-secondary)]">
               Send a message to inspect the live reply, policy version, cost, latency, and mono receipt stamp.
             </div>
           ) : (
@@ -247,14 +314,14 @@ export default function SimulatorPage() {
                     <span className="font-mono text-[12px] text-[var(--app-secondary)]">{r.model_used}</span>
                   </div>
 
-                  <p className="rounded-[8px] bg-[var(--app-raised)] p-3 text-[13px] text-[var(--app-secondary)]">
+                  <p className="rounded-[8px] bg-[var(--app-raised)] p-3 text-[13.5px] text-[var(--app-ink)]">
                     “{item.req.text || r.transcript || "(voice/media attachment)"}”
                   </p>
 
-                  <p className="text-[14px] leading-6 text-[var(--app-ink)]">{r.reply}</p>
+                  <p className="text-[14.5px] leading-6 text-[var(--app-ink)]">{r.reply}</p>
 
                   {r.damage_assessment && (
-                    <p className="text-[12px] text-[var(--app-secondary)]">
+                    <p className="text-[12.5px] text-[var(--app-secondary)]">
                       Vision assessment: {r.damage_assessment.summary}
                     </p>
                   )}
