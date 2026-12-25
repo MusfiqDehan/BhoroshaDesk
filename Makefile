@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 
 COMPOSE_LOCAL   := docker compose -f docker-compose.local.yml
-COMPOSE_PROD    := docker compose -f docker-compose.prod.yml
+COMPOSE_PROD    := docker compose --env-file .env.prod -f docker-compose.prod.yml
 BUN             := $(shell command -v bun 2>/dev/null || echo /home/musfiq/.bun/bin/bun)
 
 SERVICE ?=
@@ -113,9 +113,9 @@ prod-up: ## Start production stack
 
 prod-deploy: ## Deploy specific TAG with migrations and readiness check
 	IMAGE_TAG=$(TAG) $(COMPOSE_PROD) pull
+	IMAGE_TAG=$(TAG) $(COMPOSE_PROD) up -d --no-build postgres redis mock-payments
+	IMAGE_TAG=$(TAG) $(COMPOSE_PROD) run --rm --no-deps backend sh -c "alembic upgrade head && python -m app.services.seed"
 	IMAGE_TAG=$(TAG) $(COMPOSE_PROD) up -d --no-build
-	$(COMPOSE_PROD) exec -T backend alembic upgrade head
-	$(COMPOSE_PROD) exec -T backend python -m app.services.seed
 	curl -sf https://bhoroshadesk.musfiqdehan.com/readyz
 
 prod-down: ## Stop production stack

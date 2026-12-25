@@ -6,13 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/bhoroshadesk
   EVAL_PASS_THRESHOLD: "0.92"
   EVAL_SAFETY_THRESHOLD: "1.00"
   EVAL_MAX_AVG_COST_USD: "0.005"
@@ -21,11 +23,12 @@ jobs:
   quality:
     name: Lint, Typecheck & Unit Tests
     runs-on: ubuntu-latest
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -38,6 +41,9 @@ jobs:
       - name: Ruff lint
         working-directory: backend
         run: ruff check app tests evals
+
+      - name: Validate release script syntax
+        run: python3 -m py_compile .github/scripts/release_version.py
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -93,10 +99,10 @@ jobs:
       JWT_SECRET: ci-test-jwt-secret-minimum-32-characters-long
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -141,46 +147,146 @@ jobs:
 
       - name: Upload Eval Artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-reports
           path: deliverables/*report*.md
 
-  build-and-push:
-    name: Build & Push Docker Images
+  release:
+    name: SemVer Release & Changelog
     runs-on: ubuntu-latest
     needs: eval-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(release):')
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      tag: ${{ steps.bump.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Calculate SemVer bump & update CHANGELOG.md
+        id: bump
+        run: python3 .github/scripts/release_version.py
+
+      - name: Commit version bump, push tag & publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.bump.outputs.tag }}
+          NOTES_FILE: ${{ steps.bump.outputs.notes_file }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add CHANGELOG.md backend/pyproject.toml backend/app/main.py frontend/package.json
+          git commit -m "chore(release): ${RELEASE_TAG} [skip ci]"
+          git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
+          git push origin HEAD:main
+          git push origin "${RELEASE_TAG}"
+
+          gh release create "${RELEASE_TAG}" \
+            --title "BhoroshaDesk ${RELEASE_TAG}" \
+            --notes-file "${NOTES_FILE}"
+
+  build-and-push:
+    name: Build & Push GHCR Images
+    runs-on: ubuntu-latest
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release.outputs.tag != ''
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - name: Set lowercase image prefix
+        id: img
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "prefix=${{ env.REGISTRY }}/${OWNER_LOWER}/bhoroshadesk" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Generate backend image metadata
+        id: meta-backend
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.img.outputs.prefix }}-backend
+          tags: |
+            type=raw,value=${{ needs.release.outputs.tag }}
+            type=raw,value=sha-${{ steps.img.outputs.short_sha }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ needs.release.outputs.version }}
+
       - name: Build & push backend
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./backend
+          target: prod
           push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Generate mock-payments image metadata
+        id: meta-mock
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.img.outputs.prefix }}-mock-payments
           tags: |
-            ${{ env.IMAGE_PREFIX }}-backend:${{ github.sha }}
-            ${{ env.IMAGE_PREFIX }}-backend:latest
+            type=raw,value=${{ needs.release.outputs.tag }}
+            type=raw,value=sha-${{ steps.img.outputs.short_sha }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ needs.release.outputs.version }}
 
       - name: Build & push mock-payments
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./services/mock-payments
           push: true
+          tags: ${{ steps.meta-mock.outputs.tags }}
+          labels: ${{ steps.meta-mock.outputs.labels }}
+          cache-from: type=gha,scope=mock-payments
+          cache-to: type=gha,mode=max,scope=mock-payments
+
+      - name: Generate frontend image metadata
+        id: meta-frontend
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.img.outputs.prefix }}-frontend
           tags: |
-            ${{ env.IMAGE_PREFIX }}-mock-payments:${{ github.sha }}
-            ${{ env.IMAGE_PREFIX }}-mock-payments:latest
+            type=raw,value=${{ needs.release.outputs.tag }}
+            type=raw,value=sha-${{ steps.img.outputs.short_sha }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ needs.release.outputs.version }}
 
       - name: Build & push frontend
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           push: true
@@ -188,47 +294,99 @@ jobs:
             NEXT_PUBLIC_API_URL=https://bhoroshadesk.musfiqdehan.com
             NEXT_PUBLIC_ROOT_DOMAIN=bhoroshadesk.musfiqdehan.com
             NEXT_PUBLIC_APP_NAME=BhoroshaDesk
-          tags: |
-            ${{ env.IMAGE_PREFIX }}-frontend:${{ github.sha }}
-            ${{ env.IMAGE_PREFIX }}-frontend:latest
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
 
   deploy:
-    name: Deploy to VPS (with Auto-Rollback)
+    name: Deploy to Production VPS
     runs-on: ubuntu-latest
-    needs: build-and-push
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_AUTO_DEPLOY == 'true'
+    needs: [release, build-and-push]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release.outputs.tag != ''
+    environment:
+      name: production
+      url: https://bhoroshadesk.musfiqdehan.com
+    permissions:
+      contents: read
+      packages: read
     steps:
-      - name: SSH Deploy with Health Check & Automatic Rollback
-        uses: appleboy/ssh-action@v1.2.0
+      - name: Guard auto-deploy flag
+        if: vars.ENABLE_AUTO_DEPLOY != 'true'
+        run: |
+          echo "ENABLE_AUTO_DEPLOY is not 'true' in production environment; skipping deploy."
+          exit 0
+
+      - uses: actions/checkout@v7
+        if: vars.ENABLE_AUTO_DEPLOY == 'true'
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - name: Sync compose & Postgres init scripts to VPS
+        if: vars.ENABLE_AUTO_DEPLOY == 'true'
+        uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
+          port: ${{ secrets.VPS_PORT || 22 }}
           key: ${{ secrets.VPS_SSH_KEY }}
+          source: "docker-compose.prod.yml,infra/postgres/init.sql,infra/postgres/02-set-app-password.sh"
+          target: ${{ vars.DEPLOY_PATH }}
+
+      - name: SSH Deploy with Health Check & Automatic Rollback
+        if: vars.ENABLE_AUTO_DEPLOY == 'true'
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_TAG: ${{ needs.release.outputs.tag }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          ROOT_DOMAIN: ${{ vars.ROOT_DOMAIN }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: GHCR_USER,GHCR_TOKEN,IMAGE_TAG,DEPLOY_PATH,ROOT_DOMAIN
           script: |
             set -euo pipefail
-            cd /opt/bhoroshadesk
+            cd "${DEPLOY_PATH}"
+            chmod +x infra/postgres/02-set-app-password.sh
+
+            if [ ! -f .env.prod ]; then
+              echo "ERROR: ${DEPLOY_PATH}/.env.prod is missing!" >&2
+              exit 1
+            fi
+
             PREV_TAG=$(cat .last_good_tag 2>/dev/null || echo "")
-            NEW_TAG="${{ github.sha }}"
-            echo "Deploying ${NEW_TAG} (previous: ${PREV_TAG:-none})"
+            NEW_TAG="${IMAGE_TAG}"
+            echo "Deploying BhoroshaDesk ${NEW_TAG} (previous: ${PREV_TAG:-none})"
+
+            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
 
             export IMAGE_TAG="${NEW_TAG}"
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --no-build
-            docker compose -f docker-compose.prod.yml exec -T backend alembic upgrade head
-            docker compose -f docker-compose.prod.yml exec -T backend python -m app.services.seed
+            COMPOSE="docker compose --env-file .env.prod -f docker-compose.prod.yml"
 
-            for i in $(seq 1 15); do
-              if curl -sf https://bhoroshadesk.musfiqdehan.com/readyz > /dev/null; then
+            ${COMPOSE} pull
+            ${COMPOSE} up -d --no-build --wait postgres redis mock-payments
+            ${COMPOSE} run --rm --no-deps backend sh -c "alembic upgrade head && python -m app.services.seed"
+            ${COMPOSE} up -d --no-build --remove-orphans
+
+            for i in $(seq 1 20); do
+              if curl -sf "https://${ROOT_DOMAIN}/readyz" | grep -q '"status":"ready"' \
+                && curl -sf "https://${ROOT_DOMAIN}/api/docs" > /dev/null \
+                && curl -sf "https://${ROOT_DOMAIN}/api/health" > /dev/null; then
                 echo "${NEW_TAG}" > .last_good_tag
                 echo "Deploy succeeded: ${NEW_TAG}"
+                docker image prune -f --filter "until=168h" > /dev/null || true
                 exit 0
               fi
               sleep 3
             done
 
-            echo "Health check failed! Rolling back to ${PREV_TAG}"
+            echo "Health check failed! Rolling back to ${PREV_TAG:-none}" >&2
             if [ -n "${PREV_TAG}" ]; then
               export IMAGE_TAG="${PREV_TAG}"
-              docker compose -f docker-compose.prod.yml up -d --no-build
+              ${COMPOSE} up -d --no-build
             fi
             exit 1
