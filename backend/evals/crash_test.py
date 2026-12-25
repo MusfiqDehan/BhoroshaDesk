@@ -30,17 +30,19 @@ from sqlalchemy import select
 from app.core.database import platform_session
 from app.models import Order, RefundJob, RefundRequest, Tenant
 from app.core.security import refund_idempotency_key
+from app.services.customers import get_or_create_customer
 
 async def run():
     async with platform_session() as s:
         t = (await s.execute(select(Tenant).where(Tenant.slug == 'aurora'))).scalar_one()
-        o = Order(tenant_id=t.id, order_id='{oid}', phone_raw='+8801711666666', phone_e164='+8801711666666',
+        c = await get_or_create_customer(s, t.id, '+8801711666666')
+        o = Order(tenant_id=t.id, customer_id=c.id, order_id='{oid}', phone_raw='+8801711666666', phone_e164='+8801711666666',
                   item='Denim jacket', qty=1, total_bdt=2900, order_date=datetime.now(UTC).date(),
                   status='delivered', payment_method='bKash', data_quality_status='clean')
         s.add(o)
         await s.flush()
         key = refund_idempotency_key(str(t.id), '{oid}')
-        r = RefundRequest(tenant_id=t.id, order_ref_id=o.id, order_id='{oid}', phone_e164='+8801711666666',
+        r = RefundRequest(tenant_id=t.id, customer_id=c.id, order_ref_id=o.id, order_id='{oid}', phone_e164='+8801711666666',
                           amount_bdt=2900, reason='crash_test', status='approved_queued', idempotency_key=key,
                           requires_approval=True, policy_version_tag='aurora-v2')
         s.add(r)

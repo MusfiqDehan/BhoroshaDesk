@@ -2,8 +2,9 @@
 
 import React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import {
   Area,
   AreaChart,
@@ -20,11 +21,22 @@ import { useAuth } from "@/lib/auth";
 
 export default function TenantDashboardPage() {
   const auth = useAuth();
+  const qc = useQueryClient();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const chartStroke = isDark ? "#4ade80" : "#14532d";
   const chartTick = isDark ? "#d1d6df" : "#373c44";
   const chartGrid = isDark ? "rgba(245,246,248,0.14)" : "rgba(15,17,21,0.12)";
+
+  const ackMut = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/v1/tenants/current/alerts/${id}/acknowledge`, { method: "POST" }),
+    onSuccess: () => {
+      toast.success("Alert acknowledged");
+      qc.invalidateQueries({ queryKey: ["tenant-dashboard"] });
+    },
+    onError: (err: any) => toast.error(err.message),
+  });
   const { data, isLoading, error } = useQuery({
     queryKey: ["tenant-dashboard", auth.activeTenantSlug],
     queryFn: () => apiFetch<{ data: any }>("/api/v1/tenants/current/dashboard"),
@@ -91,7 +103,7 @@ export default function TenantDashboardPage() {
               <div className="h-[300px] w-full">
                 {d?.series?.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={d.series}>
+                    <AreaChart data={d.series} margin={{ top: 8, right: 24, left: 0, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={chartGrid} vertical={false} />
                       <XAxis
                         dataKey="label"
@@ -167,11 +179,25 @@ export default function TenantDashboardPage() {
                   <div className="space-y-3">
                     {d.alerts.slice(0, 5).map((a: any) => (
                       <div key={a.id} className="border-b border-[var(--app-border)] pb-2.5 last:border-0 last:pb-0">
-                        <StatusDot
-                          tone={a.severity === "critical" ? "negative" : a.severity === "warning" ? "warning" : "neutral"}
-                          label={a.title}
-                        />
-                        <p className="mt-1 pl-3.5 text-[12px] text-[var(--app-muted)]">{a.message}</p>
+                        <div className="flex items-start justify-between gap-2">
+                          <StatusDot
+                            tone={a.severity === "critical" ? "negative" : a.severity === "warning" ? "warning" : "neutral"}
+                            label={a.title}
+                          />
+                          {!a.acknowledged ? (
+                            <button
+                              type="button"
+                              disabled={ackMut.isPending}
+                              onClick={() => ackMut.mutate(a.id)}
+                              className="shrink-0 rounded-[5px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
+                            >
+                              Ack
+                            </button>
+                          ) : (
+                            <span className="font-mono text-[11px] text-[var(--app-muted)]">Acked</span>
+                          )}
+                        </div>
+                        <p className="mt-1 pl-4 text-[12.5px] text-[var(--app-secondary)]">{a.message}</p>
                       </div>
                     ))}
                   </div>

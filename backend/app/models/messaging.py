@@ -19,6 +19,7 @@ class Conversation(Base):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
     phone_e164: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     highest_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_intent: Mapped[str] = mapped_column(String(64), nullable=False, default="")
@@ -35,6 +36,7 @@ class WebhookEvent(Base):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
     conversation_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True)
     event_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     from_phone: Mapped[str] = mapped_column(String(32), nullable=False, index=True)

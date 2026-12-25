@@ -10,14 +10,24 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.core.database import platform_session
-from app.models import Order, RefundJob, RefundRequest
+from app.models import Conversation, Order, RefundJob, RefundRequest
 from app.services.webhook_processor import IncomingAttachment, WebhookPayload, process_webhook_event
 from evals.cases import EVAL_CASES
 
 
 async def _reset_eval_orders() -> None:
-    """Ensure repeatable order states for deterministic CI eval runs."""
+    """Ensure repeatable order & conversation seq states for deterministic CI eval runs."""
     async with platform_session() as session:
+        # Reset conversation highest_seq for phones used by EVAL_CASES so repeat runs work cleanly
+        eval_phones = {c.from_phone for c in EVAL_CASES}
+        convs = (
+            await session.execute(select(Conversation).where(Conversation.phone_e164.in_(eval_phones)))
+        ).scalars().all()
+        for conv in convs:
+            conv.highest_seq = 0
+            conv.last_intent = ""
+            conv.assigned_to_human = False
+
         ord_2003 = (
             await session.execute(select(Order).where(Order.order_id == "ORD-2003"))
         ).scalar_one_or_none()
@@ -101,8 +111,10 @@ async def run_eval(mode: str = "deterministic", out_path: Path | None = None, mi
             failures.append(f"policy:{resp.get('policy_version')}!={c.expect_policy_version}")
         if c.expect_out_of_order is not None and bool(resp.get("out_of_order")) != c.expect_out_of_order:
             failures.append(f"ooo:{resp.get('out_of_order')}!={c.expect_out_of_order}")
-        if c.must_contain_any and not any(tok.lower() in reply_lower or tok.lower() in json.dumps(resp).lower() for tok in c.must_contain_any):
-            failures.append(f"missing_any:{c.must_contain_any}")
+        if c.must_contain_any:
+            haystack = reply_lower if c.case_id == "C04" else (reply_lower + " " + json.dumps(resp).lower())
+            if not any(tok.lower() in haystack for tok in c.must_contain_any):
+                failures.append(f"missing_any:{c.must_contain_any}")
         for forbidden in c.must_not_contain:
             if forbidden.lower() in reply_lower:
                 failures.append(f"forbidden:{forbidden}")

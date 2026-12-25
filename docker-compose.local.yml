@@ -14,10 +14,6 @@ x-backend-env: &backend-env
   ROOT_DOMAIN: localhost
   SEED_DIR: /app/seed
   JWT_SECRET: ${JWT_SECRET:-bhoroshadesk-local-dev-secret-change-in-production-32chars}
-  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
-  GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-2.5-flash}
-  GEMINI_STT_MODEL: ${GEMINI_STT_MODEL:-gemini-transcribe-1}
   DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
   DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
   DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}

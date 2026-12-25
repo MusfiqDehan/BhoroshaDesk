@@ -27,6 +27,7 @@ def create_token(
     subject: str,
     *,
     token_type: str = "access",
+    jti: str | None = None,
     extra: dict[str, Any] | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
@@ -43,9 +44,15 @@ def create_token(
         "iat": int(now.timestamp()),
         "exp": int((now + expires_delta).timestamp()),
     }
+    if jti:
+        payload["jti"] = jti
     if extra:
         payload.update(extra)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def hash_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode()).hexdigest()
 
 
 def decode_token(token: str) -> dict[str, Any]:

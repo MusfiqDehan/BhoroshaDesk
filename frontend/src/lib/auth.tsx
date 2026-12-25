@@ -1,7 +1,19 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { apiFetch, getActiveTenantSlug, getToken, setActiveTenantSlug, setToken } from "./api";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  TOKEN_KEY,
+  apiFetch,
+  clearAuthTokens,
+  getActiveTenantSlug,
+  getRefreshToken,
+  getToken,
+  isAccessTokenExpiringSoon,
+  refreshAccessToken,
+  setActiveTenantSlug,
+  subscribeAuthCleared,
+} from "./api";
 
 export interface AuthState {
   loading: boolean;
@@ -39,38 +51,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [activeTenantSlug, setSlugState] = useState<string>("aurora");
+  const expiredToastShownRef = useRef(false);
+
+  const applyMe = useCallback((me: any) => {
+    expiredToastShownRef.current = false;
+    setData(me);
+    const saved = getActiveTenantSlug();
+    if (me.user?.is_platform_admin) {
+      const next = saved || me.accessible_tenants?.[0]?.slug || "aurora";
+      setSlugState(next);
+      setActiveTenantSlug(next);
+    } else if (me.tenant?.slug) {
+      setSlugState(me.tenant.slug);
+      setActiveTenantSlug(me.tenant.slug);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
-    if (!getToken()) {
+    if (!getToken() && !getRefreshToken()) {
       setData(null);
       setLoading(false);
       return;
     }
     try {
       const res = await apiFetch<{ data: any }>("/api/v1/auth/me");
-      const me = res.data;
-      setData(me);
-      const saved = getActiveTenantSlug();
-      if (me.user?.is_platform_admin) {
-        const next = saved || me.accessible_tenants?.[0]?.slug || "aurora";
-        setSlugState(next);
-        setActiveTenantSlug(next);
-      } else if (me.tenant?.slug) {
-        setSlugState(me.tenant.slug);
-        setActiveTenantSlug(me.tenant.slug);
-      }
+      applyMe(res.data);
     } catch {
-      setToken(null);
+      clearAuthTokens();
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyMe]);
 
   useEffect(() => {
     let active = true;
     async function hydrate() {
-      if (!getToken()) {
+      if (!getToken() && !getRefreshToken()) {
         if (active) {
           setData(null);
           setLoading(false);
@@ -80,30 +97,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await apiFetch<{ data: any }>("/api/v1/auth/me");
         if (!active) return;
-        const me = res.data;
-        setData(me);
-        const saved = getActiveTenantSlug();
-        if (me.user?.is_platform_admin) {
-          const next = saved || me.accessible_tenants?.[0]?.slug || "aurora";
-          setSlugState(next);
-          setActiveTenantSlug(next);
-        } else if (me.tenant?.slug) {
-          setSlugState(me.tenant.slug);
-          setActiveTenantSlug(me.tenant.slug);
-        }
+        applyMe(res.data);
       } catch {
         if (!active) return;
-        setToken(null);
+        clearAuthTokens();
         setData(null);
       } finally {
         if (active) setLoading(false);
       }
     }
     void hydrate();
+
+    const unsubscribe = subscribeAuthCleared((reason) => {
+      if (!active) return;
+      setData(null);
+      if (reason === "expired" && !expiredToastShownRef.current) {
+        expiredToastShownRef.current = true;
+        toast.error("Your session expired. Please sign in again.");
+      }
+    });
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === TOKEN_KEY && !e.newValue && !getRefreshToken()) {
+        setData(null);
+      } else if (e.key === TOKEN_KEY && e.newValue && !e.oldValue) {
+        void hydrate();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && getRefreshToken() && isAccessTokenExpiringSoon(120)) {
+        void refreshAccessToken();
+      }
+    }, 60_000);
+
     return () => {
       active = false;
+      unsubscribe();
+      window.removeEventListener("storage", onStorage);
+      window.clearInterval(interval);
     };
-  }, []);
+  }, [applyMe]);
 
   const switchTenant = useCallback((slug: string) => {
     setSlugState(slug);
@@ -111,12 +146,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    const rt = getRefreshToken();
     try {
-      await apiFetch("/api/v1/auth/logout", { method: "POST" });
+      await apiFetch("/api/v1/auth/logout", {
+        method: "POST",
+        body: JSON.stringify(rt ? { refresh_token: rt } : {}),
+      });
     } catch {
-      // ignore
+      // ignore network error during sign-out
     }
-    setToken(null);
+    clearAuthTokens("logout");
     setActiveTenantSlug(null);
     setData(null);
   }, []);

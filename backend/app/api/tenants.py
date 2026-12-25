@@ -1,15 +1,16 @@
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, exists, func, or_, select
 
 from app.api.deps import AuthContext, require_permission, resolve_current_tenant
 from app.core.config import settings
 from app.core.database import tenant_session
+from app.core.pagination import Direction, InvalidCursorError, paginate_scalars
 from app.core.responses import err, ok
 from app.core.security import short_hash, verify_storage_signature
 from app.models import (
@@ -30,6 +31,7 @@ from app.models import (
     UserRole,
     WebhookEvent,
 )
+from app.services.policy_engine import extract_structured_rules_from_md
 from app.services.storage import get_storage
 
 router = APIRouter(prefix="/api/v1", tags=["tenants"])
@@ -188,6 +190,9 @@ async def list_orders(
     quality: str | None = Query(default=None),
     status: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     async with tenant_session(tenant.id) as session:
         stmt = select(Order).where(Order.tenant_id == tenant.id)
@@ -195,10 +200,30 @@ async def list_orders(
             stmt = stmt.where(Order.data_quality_status == quality)
         if status:
             stmt = stmt.where(Order.status == status)
-        if q:
+        if q and q.strip():
             like = f"%{q.strip()}%"
-            stmt = stmt.where(Order.order_id.ilike(like) | Order.phone_e164.ilike(like) | Order.item.ilike(like))
-        orders = (await session.execute(stmt.order_by(Order.order_id.asc()).limit(250))).scalars().all()
+            stmt = stmt.where(
+                or_(
+                    Order.order_id.ilike(like),
+                    Order.phone_e164.ilike(like),
+                    Order.item.ilike(like),
+                    Order.shipping_address.ilike(like),
+                )
+            )
+        try:
+            orders, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (Order.order_id, "asc", lambda o: o.order_id),
+                    (Order.id, "asc", lambda o: o.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
 
         last_run = (
             await session.execute(select(OrderIngestionRun).order_by(desc(OrderIngestionRun.created_at)).limit(1))
@@ -232,6 +257,7 @@ async def list_orders(
                 "orders": [
                     {
                         "id": str(o.id),
+                        "customer_id": str(o.customer_id),
                         "order_id": o.order_id,
                         "phone_e164": o.phone_e164,
                         "item": o.item,
@@ -249,7 +275,8 @@ async def list_orders(
                 ],
                 "ingestion_summary": last_run.summary_json if last_run else None,
                 "issues": issues,
-            }
+            },
+            pagination=page_meta,
         )
 
 
@@ -289,13 +316,45 @@ async def list_refunds(
     tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
     _auth: Annotated[AuthContext, Depends(require_permission("refunds.read"))],
     status: str | None = Query(default=None),
+    requires_approval: bool | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     storage = get_storage()
     async with tenant_session(tenant.id) as session:
         stmt = select(RefundRequest).where(RefundRequest.tenant_id == tenant.id)
         if status:
             stmt = stmt.where(RefundRequest.status == status)
-        rows = (await session.execute(stmt.order_by(desc(RefundRequest.created_at)).limit(100))).scalars().all()
+        if requires_approval is not None:
+            stmt = stmt.where(RefundRequest.requires_approval.is_(requires_approval))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    RefundRequest.order_id.ilike(like),
+                    RefundRequest.phone_e164.ilike(like),
+                    RefundRequest.customer_message.ilike(like),
+                    RefundRequest.reason.ilike(like),
+                    RefundRequest.approved_by_email.ilike(like),
+                )
+            )
+        try:
+            rows, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (RefundRequest.created_at, "desc", lambda r: r.created_at),
+                    (RefundRequest.id, "desc", lambda r: r.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         items = []
         for r in rows:
             evidence_urls = []
@@ -309,6 +368,7 @@ async def list_refunds(
             items.append(
                 {
                     "id": str(r.id),
+                    "customer_id": str(r.customer_id),
                     "order_id": r.order_id,
                     "phone_e164": r.phone_e164,
                     "amount_bdt": r.amount_bdt,
@@ -330,7 +390,7 @@ async def list_refunds(
                     "created_at": r.created_at.isoformat(),
                 }
             )
-        return ok(items)
+        return ok(items, pagination=page_meta)
 
 
 @router.post("/tenants/current/refunds/{refund_id}/approve")
@@ -450,13 +510,45 @@ async def reject_refund(
 async def list_policies(
     tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
     _auth: Annotated[AuthContext, Depends(require_permission("policies.read"))],
+    status: Literal["all", "active", "scheduled", "inactive"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
+    now = datetime.now(UTC)
     async with tenant_session(tenant.id) as session:
-        rows = (
-            await session.execute(
-                select(BrandPolicy).where(BrandPolicy.tenant_id == tenant.id).order_by(desc(BrandPolicy.version))
+        stmt = select(BrandPolicy).where(BrandPolicy.tenant_id == tenant.id)
+        if status == "active":
+            stmt = stmt.where(BrandPolicy.is_active.is_(True), BrandPolicy.effective_from <= now)
+        elif status == "scheduled":
+            stmt = stmt.where(BrandPolicy.is_active.is_(True), BrandPolicy.effective_from > now)
+        elif status == "inactive":
+            stmt = stmt.where(BrandPolicy.is_active.is_(False))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    BrandPolicy.title.ilike(like),
+                    BrandPolicy.version_tag.ilike(like),
+                    BrandPolicy.content_md.ilike(like),
+                )
             )
-        ).scalars().all()
+        try:
+            rows, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (BrandPolicy.version, "desc", lambda p: p.version),
+                    (BrandPolicy.id, "desc", lambda p: p.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         return ok(
             [
                 {
@@ -472,7 +564,8 @@ async def list_policies(
                     "created_at": p.created_at.isoformat(),
                 }
                 for p in rows
-            ]
+            ],
+            pagination=page_meta,
         )
 
 
@@ -489,13 +582,14 @@ async def publish_policy(
         next_ver = max_ver + 1
         tag = f"{tenant.slug}-v{next_ver}"
         eff = body.effective_from if body.effective_from.tzinfo else body.effective_from.replace(tzinfo=UTC)
+        resolved_rules = body.structured_rules or extract_structured_rules_from_md(body.content_md)
         pol = BrandPolicy(
             tenant_id=tenant.id,
             version=next_ver,
             version_tag=tag,
             title=body.title,
             content_md=body.content_md,
-            structured_rules=body.structured_rules,
+            structured_rules=resolved_rules,
             checksum=short_hash(body.content_md, 16),
             effective_from=eff,
             created_by=auth.user.id,
@@ -522,11 +616,44 @@ async def publish_policy(
 async def list_branches(
     tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
     _auth: Annotated[AuthContext, Depends(require_permission("orders.read"))],
+    status: Literal["all", "active", "inactive"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     async with tenant_session(tenant.id) as session:
-        rows = (
-            await session.execute(select(Branch).where(Branch.tenant_id == tenant.id).order_by(Branch.is_default.desc(), Branch.name))
-        ).scalars().all()
+        stmt = select(Branch).where(Branch.tenant_id == tenant.id)
+        if status == "active":
+            stmt = stmt.where(Branch.is_active.is_(True))
+        elif status == "inactive":
+            stmt = stmt.where(Branch.is_active.is_(False))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Branch.code.ilike(like),
+                    Branch.name.ilike(like),
+                    Branch.city.ilike(like),
+                    Branch.address.ilike(like),
+                )
+            )
+        try:
+            rows, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (Branch.is_default, "desc", lambda b: b.is_default),
+                    (Branch.name, "asc", lambda b: b.name),
+                    (Branch.id, "asc", lambda b: b.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         return ok(
             [
                 {
@@ -540,7 +667,8 @@ async def list_branches(
                     "is_active": b.is_active,
                 }
                 for b in rows
-            ]
+            ],
+            pagination=page_meta,
         )
 
 
@@ -568,13 +696,59 @@ async def create_branch(
 async def list_conversations(
     tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
     _auth: Annotated[AuthContext, Depends(require_permission("conversations.read"))],
+    handover: Literal["all", "true", "false"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     async with tenant_session(tenant.id) as session:
-        convs = (
-            await session.execute(
-                select(Conversation).where(Conversation.tenant_id == tenant.id).order_by(desc(Conversation.last_message_at)).limit(50)
+        all_total = int(
+            (await session.execute(select(func.count(Conversation.id)).where(Conversation.tenant_id == tenant.id))).scalar()
+            or 0
+        )
+        needs_human_total = int(
+            (
+                await session.execute(
+                    select(func.count(Conversation.id)).where(
+                        Conversation.tenant_id == tenant.id, Conversation.assigned_to_human.is_(True)
+                    )
+                )
+            ).scalar()
+            or 0
+        )
+
+        stmt = select(Conversation).where(Conversation.tenant_id == tenant.id)
+        if handover == "true":
+            stmt = stmt.where(Conversation.assigned_to_human.is_(True))
+        elif handover == "false":
+            stmt = stmt.where(Conversation.assigned_to_human.is_(False))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Conversation.phone_e164.ilike(like),
+                    Conversation.last_order_id.ilike(like),
+                    Conversation.last_intent.ilike(like),
+                    Conversation.handover_reason.ilike(like),
+                )
             )
-        ).scalars().all()
+        try:
+            convs, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (Conversation.last_message_at, "desc", lambda c: c.last_message_at),
+                    (Conversation.id, "desc", lambda c: c.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+                extra_meta={"all_total": all_total, "needs_human_total": needs_human_total},
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         items = []
         for c in convs:
             evs = (
@@ -612,21 +786,116 @@ async def list_conversations(
                     ],
                 }
             )
-        return ok(items)
+        return ok(items, pagination=page_meta)
+
+
+@router.post("/tenants/current/alerts/{alert_id}/acknowledge")
+async def acknowledge_alert(
+    alert_id: UUID,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    auth: Annotated[AuthContext, Depends(require_permission("analytics.read"))],
+):
+    async with tenant_session(tenant.id) as session:
+        alert = await session.get(AlertEvent, alert_id)
+        if not alert or alert.tenant_id != tenant.id:
+            return err("NOT_FOUND", "Alert not found", status_code=404)
+        alert.acknowledged = True
+        session.add(
+            AuditLog(
+                tenant_id=tenant.id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="alert.acknowledged",
+                resource_type="alert_event",
+                resource_id=str(alert.id),
+                outputs_json={"alert_type": alert.alert_type, "title": alert.title},
+            )
+        )
+        return ok({"id": str(alert.id), "acknowledged": True})
+
+
+@router.post("/tenants/current/conversations/{conv_id}/resolve-handover")
+async def resolve_conversation_handover(
+    conv_id: UUID,
+    tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
+    auth: Annotated[AuthContext, Depends(require_permission("conversations.read"))],
+):
+    async with tenant_session(tenant.id) as session:
+        conv = await session.get(Conversation, conv_id)
+        if not conv or conv.tenant_id != tenant.id:
+            return err("NOT_FOUND", "Conversation not found", status_code=404)
+        conv.assigned_to_human = False
+        conv.handover_reason = None
+        session.add(
+            AuditLog(
+                tenant_id=tenant.id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="conversation.handover_resolved",
+                resource_type="conversation",
+                resource_id=str(conv.id),
+                outputs_json={"phone_e164": conv.phone_e164},
+            )
+        )
+        return ok({"id": str(conv.id), "assigned_to_human": False})
 
 
 @router.get("/tenants/current/audit")
 async def tenant_audit(
     tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
     _auth: Annotated[AuthContext, Depends(require_permission("audit.read"))],
-    limit: int = 100,
+    actor_type: str | None = Query(default=None),
+    resource_type: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     async with tenant_session(tenant.id) as session:
-        rows = (
-            await session.execute(
-                select(AuditLog).where(AuditLog.tenant_id == tenant.id).order_by(desc(AuditLog.created_at)).limit(min(limit, 250))
+        stmt = select(AuditLog).where(AuditLog.tenant_id == tenant.id)
+        if actor_type:
+            stmt = stmt.where(AuditLog.actor_type == actor_type)
+        if resource_type:
+            stmt = stmt.where(AuditLog.resource_type == resource_type)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    AuditLog.action.ilike(like),
+                    AuditLog.actor_id.ilike(like),
+                    AuditLog.resource_id.ilike(like),
+                    AuditLog.policy_version_tag.ilike(like),
+                )
             )
-        ).scalars().all()
+        resource_types = sorted(
+            {
+                r
+                for r in (
+                    await session.execute(
+                        select(AuditLog.resource_type).where(AuditLog.tenant_id == tenant.id).distinct()
+                    )
+                )
+                .scalars()
+                .all()
+                if r
+            }
+        )
+        try:
+            rows, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (AuditLog.created_at, "desc", lambda entry: entry.created_at),
+                    (AuditLog.id, "desc", lambda entry: entry.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+                extra_meta={"resource_types": resource_types},
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         return ok(
             [
                 {
@@ -645,7 +914,8 @@ async def tenant_audit(
                     "created_at": entry.created_at.isoformat(),
                 }
                 for entry in rows
-            ]
+            ],
+            pagination=page_meta,
         )
 
 
@@ -653,9 +923,65 @@ async def tenant_audit(
 async def tenant_team(
     tenant: Annotated[Tenant, Depends(resolve_current_tenant)],
     _auth: Annotated[AuthContext, Depends(require_permission("team.manage"))],
+    role: str | None = Query(default=None),
+    status: Literal["all", "active", "disabled"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     async with tenant_session(tenant.id) as session:
-        users = (await session.execute(select(User).where(User.tenant_id == tenant.id))).scalars().all()
+        stmt = select(User).where(User.tenant_id == tenant.id)
+        if status == "active":
+            stmt = stmt.where(User.is_active.is_(True))
+        elif status == "disabled":
+            stmt = stmt.where(User.is_active.is_(False))
+        if role and role.strip():
+            stmt = stmt.where(
+                exists(
+                    select(1)
+                    .select_from(UserRole)
+                    .join(Role, Role.id == UserRole.role_id)
+                    .where(UserRole.user_id == User.id, Role.code == role.strip())
+                )
+            )
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(or_(User.full_name.ilike(like), User.email.ilike(like)))
+
+        available_roles = sorted(
+            {
+                r
+                for r in (
+                    await session.execute(
+                        select(Role.code)
+                        .join(UserRole, UserRole.role_id == Role.id)
+                        .join(User, User.id == UserRole.user_id)
+                        .where(User.tenant_id == tenant.id)
+                        .distinct()
+                    )
+                )
+                .scalars()
+                .all()
+                if r
+            }
+        )
+        try:
+            users, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (User.full_name, "asc", lambda u: u.full_name),
+                    (User.id, "asc", lambda u: u.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+                extra_meta={"available_roles": available_roles},
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         items = []
         for u in users:
             r_codes = (
@@ -673,4 +999,4 @@ async def tenant_team(
                     "is_active": u.is_active,
                 }
             )
-        return ok(items)
+        return ok(items, pagination=page_meta)

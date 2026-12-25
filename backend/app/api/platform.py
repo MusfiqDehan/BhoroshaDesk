@@ -1,14 +1,15 @@
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, exists, func, or_, select
 
 from app.api.deps import AuthContext, require_permission, require_platform_user
 from app.core.config import settings
 from app.core.database import platform_session
+from app.core.pagination import Direction, InvalidCursorError, paginate_scalars
 from app.core.responses import err, ok
 from app.models import (
     AlertEvent,
@@ -65,9 +66,17 @@ class PlanFeatureToggleIn(BaseModel):
 
 
 @router.get("/overview")
-async def platform_overview(_auth: Annotated[AuthContext, Depends(require_platform_user())]):
+async def platform_overview(
+    _auth: Annotated[AuthContext, Depends(require_platform_user())],
+    status: str | None = Query(default=None),
+    hmac: Literal["all", "required", "open"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
+):
     async with platform_session() as session:
-        tenants = (await session.execute(select(Tenant).order_by(Tenant.slug.asc()))).scalars().all()
+        total_brands = int((await session.execute(select(func.count(Tenant.id)))).scalar() or 0)
         total_events = int((await session.execute(select(func.count(WebhookEvent.id)))).scalar() or 0)
         avg_cost = float((await session.execute(select(func.avg(WebhookEvent.cost_usd)))).scalar() or 0.0)
         avg_latency = int((await session.execute(select(func.avg(WebhookEvent.latency_ms)))).scalar() or 0)
@@ -83,6 +92,38 @@ async def platform_overview(_auth: Annotated[AuthContext, Depends(require_platfo
         latest_rt = (
             await session.execute(select(RedTeamRun).order_by(desc(RedTeamRun.created_at)).limit(1))
         ).scalar_one_or_none()
+
+        stmt = select(Tenant)
+        if status:
+            stmt = stmt.where(Tenant.status == status)
+        if hmac == "required":
+            stmt = stmt.where(Tenant.webhook_hmac_required.is_(True))
+        elif hmac == "open":
+            stmt = stmt.where(Tenant.webhook_hmac_required.is_(False))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Tenant.slug.ilike(like),
+                    Tenant.name.ilike(like),
+                    Tenant.subdomain.ilike(like),
+                    Tenant.category.ilike(like),
+                )
+            )
+        try:
+            tenants, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (Tenant.slug, "asc", lambda t: t.slug),
+                    (Tenant.id, "asc", lambda t: t.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
 
         brand_rows = []
         for t in tenants:
@@ -111,7 +152,7 @@ async def platform_overview(_auth: Annotated[AuthContext, Depends(require_platfo
         return ok(
             {
                 "totals": {
-                    "brands": len(tenants),
+                    "brands": total_brands,
                     "messages": total_events,
                     "avg_cost_usd": round(avg_cost, 6),
                     "cost_budget_usd": settings.max_avg_cost_usd,
@@ -122,15 +163,55 @@ async def platform_overview(_auth: Annotated[AuthContext, Depends(require_platfo
                     "red_team_pass_rate": latest_rt.pass_rate if latest_rt else None,
                 },
                 "brands": brand_rows,
-            }
+            },
+            pagination=page_meta,
         )
 
 
 @router.get("/tenants")
-async def list_tenants(_auth: Annotated[AuthContext, Depends(require_platform_user())]):
+async def list_tenants(
+    _auth: Annotated[AuthContext, Depends(require_platform_user())],
+    status: str | None = Query(default=None),
+    hmac: Literal["all", "required", "open"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
+):
     async with platform_session() as session:
         plans = {p.id: p.code for p in (await session.execute(select(Plan))).scalars().all()}
-        tenants = (await session.execute(select(Tenant).order_by(Tenant.slug.asc()))).scalars().all()
+        stmt = select(Tenant)
+        if status:
+            stmt = stmt.where(Tenant.status == status)
+        if hmac == "required":
+            stmt = stmt.where(Tenant.webhook_hmac_required.is_(True))
+        elif hmac == "open":
+            stmt = stmt.where(Tenant.webhook_hmac_required.is_(False))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Tenant.slug.ilike(like),
+                    Tenant.name.ilike(like),
+                    Tenant.subdomain.ilike(like),
+                    Tenant.category.ilike(like),
+                )
+            )
+        try:
+            tenants, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (Tenant.slug, "asc", lambda t: t.slug),
+                    (Tenant.id, "asc", lambda t: t.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         items = []
         for t in tenants:
             br_cnt = int((await session.execute(select(func.count(Branch.id)).where(Branch.tenant_id == t.id))).scalar() or 0)
@@ -152,7 +233,7 @@ async def list_tenants(_auth: Annotated[AuthContext, Depends(require_platform_us
                     "created_at": t.created_at.isoformat(),
                 }
             )
-        return ok(items)
+        return ok(items, pagination=page_meta)
 
 
 @router.post("/tenants")
@@ -254,9 +335,54 @@ async def update_tenant(
 
 
 @router.get("/features")
-async def get_feature_matrix(_auth: Annotated[AuthContext, Depends(require_platform_user())]):
+async def get_feature_matrix(
+    _auth: Annotated[AuthContext, Depends(require_platform_user())],
+    category: str | None = Query(default=None),
+    global_enabled: bool | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
+):
     async with platform_session() as session:
-        feats = (await session.execute(select(FeatureDefinition).order_by(FeatureDefinition.category, FeatureDefinition.key))).scalars().all()
+        categories = sorted(
+            {
+                c
+                for c in (await session.execute(select(FeatureDefinition.category).distinct())).scalars().all()
+                if c
+            }
+        )
+        stmt = select(FeatureDefinition)
+        if category:
+            stmt = stmt.where(FeatureDefinition.category == category)
+        if global_enabled is not None:
+            stmt = stmt.where(FeatureDefinition.global_enabled.is_(global_enabled))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    FeatureDefinition.key.ilike(like),
+                    FeatureDefinition.name.ilike(like),
+                    FeatureDefinition.description.ilike(like),
+                )
+            )
+        try:
+            feats, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (FeatureDefinition.category, "asc", lambda f: f.category),
+                    (FeatureDefinition.key, "asc", lambda f: f.key),
+                    (FeatureDefinition.id, "asc", lambda f: f.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+                extra_meta={"categories": categories},
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         plans = (await session.execute(select(Plan).order_by(Plan.monthly_price_bdt))).scalars().all()
         tenants = (await session.execute(select(Tenant).order_by(Tenant.slug))).scalars().all()
         pfs = (await session.execute(select(PlanFeature))).scalars().all()
@@ -283,7 +409,9 @@ async def get_feature_matrix(_auth: Annotated[AuthContext, Depends(require_platf
                 ],
                 "plans": [{"id": str(p.id), "code": p.code, "name": p.name} for p in plans],
                 "tenants": [{"id": str(t.id), "slug": t.slug, "name": t.name, "plan_id": str(t.plan_id) if t.plan_id else None} for t in tenants],
-            }
+                "categories": categories,
+            },
+            pagination=page_meta,
         )
 
 
@@ -377,12 +505,52 @@ async def toggle_feature_tenant_override(
 
 
 @router.get("/rbac")
-async def list_rbac(_auth: Annotated[AuthContext, Depends(require_platform_user())]):
+async def list_rbac(
+    _auth: Annotated[AuthContext, Depends(require_platform_user())],
+    scope: Literal["all", "platform", "tenant"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
+):
     async with platform_session() as session:
-        roles = (await session.execute(select(Role).order_by(Role.scope, Role.code))).scalars().all()
+        stmt = select(Role)
+        if scope in ("platform", "tenant"):
+            stmt = stmt.where(Role.scope == scope)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Role.code.ilike(like),
+                    Role.name.ilike(like),
+                    Role.description.ilike(like),
+                    exists(
+                        select(1)
+                        .select_from(RolePermission)
+                        .join(Permission, Permission.id == RolePermission.permission_id)
+                        .where(RolePermission.role_id == Role.id, Permission.code.ilike(like))
+                    ),
+                )
+            )
+        try:
+            roles, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (Role.scope, "asc", lambda r: r.scope),
+                    (Role.code, "asc", lambda r: r.code),
+                    (Role.id, "asc", lambda r: r.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         perms = (await session.execute(select(Permission).order_by(Permission.scope, Permission.code))).scalars().all()
         rps = (await session.execute(select(RolePermission))).scalars().all()
-        users = (await session.execute(select(User).order_by(User.email))).scalars().all()
+        user_count = int((await session.execute(select(func.count(User.id)))).scalar() or 0)
 
         role_perm_map: dict[str, list[str]] = {}
         perm_by_id = {p.id: p.code for p in perms}
@@ -406,21 +574,69 @@ async def list_rbac(_auth: Annotated[AuthContext, Depends(require_platform_user(
                     {"id": str(p.id), "code": p.code, "name": p.name, "scope": p.scope, "category": p.category}
                     for p in perms
                 ],
-                "user_count": len(users),
-            }
+                "user_count": user_count,
+            },
+            pagination=page_meta,
         )
 
 
 @router.get("/audit")
 async def platform_audit(
     _auth: Annotated[AuthContext, Depends(require_permission("platform.audit.read"))],
-    limit: int = 100,
+    tenant_slug: str | None = Query(default=None),
+    actor_type: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
 ):
     async with platform_session() as session:
-        tenants = {t.id: t.slug for t in (await session.execute(select(Tenant))).scalars().all()}
-        logs = (
-            await session.execute(select(AuditLog).order_by(desc(AuditLog.created_at)).limit(min(limit, 250)))
-        ).scalars().all()
+        all_tenants = (await session.execute(select(Tenant).order_by(Tenant.slug.asc()))).scalars().all()
+        tenants = {t.id: t.slug for t in all_tenants}
+        tenant_slugs = ["platform", *[t.slug for t in all_tenants]]
+
+        stmt = select(AuditLog)
+        if tenant_slug and tenant_slug.strip():
+            slug_val = tenant_slug.strip().lower()
+            if slug_val == "platform":
+                stmt = stmt.where(AuditLog.tenant_id.is_(None))
+            else:
+                stmt = stmt.where(
+                    exists(
+                        select(1).where(Tenant.id == AuditLog.tenant_id, Tenant.slug == slug_val)
+                    )
+                )
+        if actor_type:
+            stmt = stmt.where(AuditLog.actor_type == actor_type)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    AuditLog.action.ilike(like),
+                    AuditLog.actor_id.ilike(like),
+                    AuditLog.resource_id.ilike(like),
+                    AuditLog.policy_version_tag.ilike(like),
+                    exists(
+                        select(1).where(Tenant.id == AuditLog.tenant_id, Tenant.slug.ilike(like))
+                    ),
+                )
+            )
+        try:
+            logs, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (AuditLog.created_at, "desc", lambda entry: entry.created_at),
+                    (AuditLog.id, "desc", lambda entry: entry.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+                extra_meta={"tenant_slugs": tenant_slugs},
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         return ok(
             [
                 {
@@ -440,14 +656,43 @@ async def platform_audit(
                     "created_at": entry.created_at.isoformat(),
                 }
                 for entry in logs
-            ]
+            ],
+            pagination=page_meta,
         )
 
 
 @router.get("/red-team")
-async def list_red_team_runs(_auth: Annotated[AuthContext, Depends(require_platform_user())]):
+async def list_red_team_runs(
+    _auth: Annotated[AuthContext, Depends(require_platform_user())],
+    outcome: Literal["all", "clean", "leaked"] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=10, ge=1, le=100),
+    cursor: str | None = Query(default=None),
+    direction: Direction = Query(default="next"),
+):
     async with platform_session() as session:
-        runs = (await session.execute(select(RedTeamRun).order_by(desc(RedTeamRun.created_at)).limit(20))).scalars().all()
+        stmt = select(RedTeamRun)
+        if outcome == "clean":
+            stmt = stmt.where(RedTeamRun.leaked_attacks == 0)
+        elif outcome == "leaked":
+            stmt = stmt.where(RedTeamRun.leaked_attacks > 0)
+        if q and q.strip():
+            stmt = stmt.where(RedTeamRun.triggered_by.ilike(f"%{q.strip()}%"))
+        try:
+            runs, page_meta = await paginate_scalars(
+                session,
+                stmt,
+                [
+                    (RedTeamRun.created_at, "desc", lambda r: r.created_at),
+                    (RedTeamRun.id, "desc", lambda r: r.id),
+                ],
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+            )
+        except InvalidCursorError as exc:
+            return err("INVALID_CURSOR", str(exc), status_code=400)
+
         return ok(
             [
                 {
@@ -461,7 +706,8 @@ async def list_red_team_runs(_auth: Annotated[AuthContext, Depends(require_platf
                     "created_at": r.created_at.isoformat(),
                 }
                 for r in runs
-            ]
+            ],
+            pagination=page_meta,
         )
 
 

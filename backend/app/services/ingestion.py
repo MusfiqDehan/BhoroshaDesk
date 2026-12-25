@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import MigratorSessionLocal
 from app.models import Branch, Order, OrderIngestionIssue, OrderIngestionRun, Tenant
+from app.services.customers import get_or_create_customer
 from app.services.phone import normalize_bd_phone
 
 VALID_STATUSES = {"placed", "packed", "shipped", "delivered", "cancelled", "refunded"}
@@ -432,9 +433,11 @@ async def ingest_orders_to_db(session: AsyncSession, csv_path: Path, write_repor
             )
         ).scalar_one_or_none()
         if existing is None:
+            customer = await get_or_create_customer(session, tenant.id, rec.phone_e164)
             session.add(
                 Order(
                     tenant_id=tenant.id,
+                    customer_id=customer.id,
                     branch_id=default_branch_by_tenant.get(tenant.id),
                     order_id=rec.order_id,
                     phone_raw=rec.phone_raw,

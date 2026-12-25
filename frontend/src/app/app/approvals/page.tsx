@@ -1,26 +1,66 @@
 "use client";
 
 import React, { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import {
+  CursorPagination,
+  TableToolbar,
+  useCursorPagination,
+  useDebouncedValue,
+} from "@/components/ui/data-controls";
+import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, StatusDot } from "@/components/ui/primitives";
-import { apiFetch, formatBDT } from "@/lib/api";
+import { type ApiEnvelope, apiFetch, formatBDT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "All status" },
+  { value: "pending_approval", label: "Pending approval" },
+  { value: "approved_queued", label: "Approved queued" },
+  { value: "auto_queued", label: "Auto queued" },
+  { value: "dispatching", label: "Dispatching" },
+  { value: "completed", label: "Completed" },
+  { value: "rejected", label: "Rejected" },
+  { value: "failed_manual_review", label: "Failed manual review" },
+];
+
+const APPROVAL_OPTIONS = [
+  { value: "", label: "All gates" },
+  { value: "true", label: "Human approval" },
+  { value: "false", label: "Auto-refund" },
+];
 
 export default function ApprovalsPage() {
   const auth = useAuth();
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<string>("all");
+  const [status, setStatus] = useState("");
+  const [gate, setGate] = useState("");
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 250);
+  const pager = useCursorPagination(JSON.stringify([auth.activeTenantSlug, status, gate, debouncedSearch]), 10);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["tenant-refunds", auth.activeTenantSlug, filter],
-    queryFn: () =>
-      apiFetch<{ data: any[] }>(
-        `/api/v1/tenants/current/refunds${filter === "all" ? "" : `?status=${filter}`}`
-      ),
+  const { data, isLoading, isFetching } = useQuery({
+    queryKey: [
+      "tenant-refunds",
+      auth.activeTenantSlug,
+      status,
+      gate,
+      debouncedSearch,
+      pager.cursor,
+      pager.direction,
+    ],
+    queryFn: () => {
+      const params = pager.applyToParams(new URLSearchParams());
+      if (status) params.set("status", status);
+      if (gate) params.set("requires_approval", gate);
+      if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+      return apiFetch<ApiEnvelope<any[]>>(`/api/v1/tenants/current/refunds?${params.toString()}`);
+    },
     enabled: !auth.loading && Boolean(auth.user),
     refetchInterval: 8_000,
+    placeholderData: keepPreviousData,
   });
 
   const approveMut = useMutation({
@@ -51,34 +91,48 @@ export default function ApprovalsPage() {
   });
 
   const rows = data?.data || [];
+  const pagination = data?.meta?.pagination;
+  const hasFilters = Boolean(search.trim() || status || gate);
 
   return (
     <AppShell mode="tenant" title="Refund approvals" subtitle="Human gate for refunds > BDT 2,000">
-      <div className="mb-5 flex flex-wrap gap-2">
-        {["all", "pending_approval", "approved_queued", "dispatching", "completed", "rejected"].map(
-          (st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setFilter(st)}
-              className={`h-8 rounded-[8px] border px-3 text-[13px] transition-colors ${
-                filter === st
-                  ? "border-[var(--app-border)] bg-[var(--app-card)] font-medium text-[var(--app-ink)]"
-                  : "border-transparent text-[var(--app-secondary)] hover:bg-[var(--app-raised)]"
-              }`}
-            >
-              {st === "all" ? "All" : st.replace(/_/g, " ")}
-            </button>
-          )
-        )}
-      </div>
+      <TableToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search order ID, phone, message, reviewer"
+        hasActiveFilters={hasFilters}
+        onReset={() => {
+          setSearch("");
+          setStatus("");
+          setGate("");
+        }}
+        filters={
+          <>
+            <SelectDropdown
+              ariaLabel="Filter by refund status"
+              className="w-48"
+              value={status}
+              onChange={setStatus}
+              options={STATUS_OPTIONS}
+            />
+            <SelectDropdown
+              ariaLabel="Filter by approval gate"
+              className="w-40"
+              value={gate}
+              onChange={setGate}
+              options={APPROVAL_OPTIONS}
+            />
+          </>
+        }
+      />
 
       {isLoading ? (
         <p className="text-[14px] text-[var(--app-muted)]">Loading refund queue...</p>
       ) : rows.length === 0 ? (
         <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-8 text-center">
           <p className="text-[14px] text-[var(--app-secondary)]">
-            No refund requests in this state. Trigger one above BDT 2,000 in the Simulator to test human approval.
+            No refund requests match the current filters. Trigger one above BDT 2,000 in the Simulator to test human
+            approval.
           </p>
         </div>
       ) : (
@@ -107,9 +161,7 @@ export default function ApprovalsPage() {
                       {r.phone_e164} · event:{r.source_event_id || "manual"}
                     </p>
                   </div>
-                  <p className="font-mono text-[22px] font-medium tabular-nums">
-                    {formatBDT(r.amount_bdt)}
-                  </p>
+                  <p className="font-mono text-[22px] font-medium tabular-nums">{formatBDT(r.amount_bdt)}</p>
                 </div>
 
                 {r.customer_message && (
@@ -132,9 +184,7 @@ export default function ApprovalsPage() {
                         Vision damage check · severity: {r.damage_assessment.severity} (confidence{" "}
                         {Math.round((r.damage_assessment.confidence || 0) * 100)}%)
                       </p>
-                      <p className="mt-0.5 text-[13px] text-[var(--app-secondary)]">
-                        {r.damage_assessment.summary}
-                      </p>
+                      <p className="mt-0.5 text-[13px] text-[var(--app-secondary)]">{r.damage_assessment.summary}</p>
                     </div>
                   </div>
                 )}
@@ -144,13 +194,9 @@ export default function ApprovalsPage() {
                     <ReceiptStamp
                       text={`pol:${r.policy_version_tag || "default"} · idemp:${(r.idempotency_key || "").slice(0, 8)}`}
                     />
-                    {r.provider_refund_id && (
-                      <ReceiptStamp text={`provider:${r.provider_refund_id.slice(0, 10)}`} />
-                    )}
+                    {r.provider_refund_id && <ReceiptStamp text={`provider:${r.provider_refund_id.slice(0, 10)}`} />}
                     {r.approved_by_email && (
-                      <span className="text-[12px] text-[var(--app-muted)]">
-                        decided by {r.approved_by_email}
-                      </span>
+                      <span className="text-[12px] text-[var(--app-muted)]">decided by {r.approved_by_email}</span>
                     )}
                   </div>
 
@@ -180,6 +226,15 @@ export default function ApprovalsPage() {
           })}
         </div>
       )}
+
+      <CursorPagination
+        pagination={pagination}
+        page={pager.page}
+        isFetching={isFetching}
+        onFirst={pager.goFirst}
+        onPrev={pager.goPrev}
+        onNext={pager.goNext}
+      />
     </AppShell>
   );
 }

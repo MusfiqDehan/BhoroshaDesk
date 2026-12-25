@@ -4,8 +4,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { apiFetch, setToken } from "@/lib/api";
+import { apiFetch, setAuthTokens } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { PasswordInput } from "@/components/ui/form-controls";
 import { ThemeToggle } from "@/components/ui/primitives";
 
 const DEMO_ACCOUNTS = [
@@ -29,11 +30,23 @@ export default function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email: eMail, password: pwd }),
       });
-      setToken(res.data.access_token);
+      setAuthTokens({
+        access_token: res.data.access_token,
+        refresh_token: res.data.refresh_token,
+        expires_in: res.data.expires_in,
+      });
       await auth.refresh();
       toast.success(`Signed in as ${res.data.user.full_name}`);
+      const nextParam =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
+      const safeNext =
+        nextParam && (nextParam.startsWith("/app") || nextParam.startsWith("/platform")) && !nextParam.startsWith("//")
+          ? nextParam
+          : null;
       if (target) {
         router.push(target);
+      } else if (safeNext) {
+        router.push(safeNext);
       } else if (res.data.user.is_platform_admin) {
         router.push("/platform");
       } else {
@@ -88,12 +101,12 @@ export default function LoginPage() {
               </div>
               <div>
                 <label className="mb-1.5 block text-[13px] font-medium text-[var(--paper-secondary)]">Password</label>
-                <input
-                  type="password"
+                <PasswordInput
+                  surface="paper"
                   required
+                  autoComplete="current-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="focus-ring h-10 w-full rounded-[8px] border border-[var(--paper-border)] bg-[var(--paper-bg)] px-3 text-[14px] text-[var(--paper-ink)]"
+                  onChange={setPassword}
                 />
               </div>
               <button
