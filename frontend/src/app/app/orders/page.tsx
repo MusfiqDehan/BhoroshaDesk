@@ -103,7 +103,7 @@ export default function OrdersPage() {
   return (
     <AppShell mode="tenant" title="Orders & data quality" subtitle="Cleaned from orders.csv with quarantine tracking">
       {summary && (
-        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="mb-5 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
           {[
             ["Raw rows", summary.total_raw_rows],
             ["Loaded unique", summary.unique_orders_loaded],
@@ -111,7 +111,7 @@ export default function OrdersPage() {
             ["Quarantined", summary.loaded_needs_review],
             ["Unknown status", summary.loaded_unknown_status],
           ].map(([label, val]) => (
-            <div key={String(label)} className="rounded-[10px] border border-[var(--app-border)] bg-[var(--app-card)] p-3.5">
+            <div key={String(label)} className="rounded-[10px] border border-[var(--app-border)] bg-[var(--app-card)] px-4 py-3.5">
               <p className="text-[12.5px] text-[var(--app-secondary)]">{label}</p>
               <p className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{val}</p>
             </div>
@@ -149,30 +149,35 @@ export default function OrdersPage() {
         }
       />
 
-      <div className="overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Orders table"
+        className="focus-ring overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]"
+      >
         <table className="w-full text-left text-[13.5px]">
-          <thead className="border-b border-[var(--app-border)] text-[var(--app-secondary)]">
+          <thead className="border-b border-[var(--app-border)] bg-[var(--app-raised)]/35 text-[var(--app-secondary)]">
             <tr>
-              <th className="px-4 py-3 font-medium">Order ID</th>
-              <th className="px-4 py-3 font-medium">Phone (E.164)</th>
-              <th className="px-4 py-3 font-medium">Item</th>
-              <th className="px-4 py-3 font-medium text-right">Total</th>
-              <th className="px-4 py-3 font-medium">Date</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium">Quality</th>
-              <th className="px-4 py-3 font-medium text-right">Action</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Order ID</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Phone (E.164)</th>
+              <th className="px-5 py-3.5 font-medium">Item</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Total</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Date</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Status</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Quality</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--app-border)]">
             {isLoading ? (
               <tr>
-                <td colSpan={8} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={8} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   Loading orders...
                 </td>
               </tr>
             ) : orders.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={8} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   No orders match the current search or filters.
                 </td>
               </tr>
@@ -181,34 +186,34 @@ export default function OrdersPage() {
                 const needsAction = o.data_quality_status === "needs_review" || o.status === "unknown";
                 return (
                   <tr key={o.id} className="hover:bg-[var(--app-raised)]/50">
-                    <td className="px-4 py-3 font-mono font-medium">{o.order_id}</td>
-                    <td className="px-4 py-3 font-mono text-[var(--app-secondary)]">{o.phone_e164}</td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-5 py-3.5 font-mono font-medium">{o.order_id}</td>
+                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[var(--app-secondary)]">{o.phone_e164}</td>
+                    <td className="px-5 py-3.5">
                       {o.item} × {o.qty}
                     </td>
                     <td
-                      className={`px-4 py-3 text-right font-mono tabular-nums ${
+                      className={`whitespace-nowrap px-5 py-3.5 text-right font-mono tabular-nums ${
                         o.total_bdt <= 0 ? "text-[var(--negative)] font-semibold" : ""
                       }`}
                     >
                       {formatBDT(o.total_bdt)}
                     </td>
-                    <td className="px-4 py-3 font-mono text-[var(--app-secondary)]">
+                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[var(--app-secondary)]">
                       {o.order_date || `invalid (${o.order_date_raw})`}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-5 py-3.5">
                       <StatusDot
                         tone={o.status === "delivered" ? "positive" : o.status === "unknown" ? "warning" : "neutral"}
                         label={o.status}
                       />
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-5 py-3.5">
                       <StatusDot
                         tone={o.data_quality_status === "needs_review" ? "negative" : "positive"}
                         label={o.data_quality_status.replace(/_/g, " ")}
                       />
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-5 py-3.5 text-right">
                       {needsAction && auth.hasPermission("orders.resolve") ? (
                         <button
                           type="button"
