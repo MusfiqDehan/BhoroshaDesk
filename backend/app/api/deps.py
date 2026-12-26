@@ -1,3 +1,5 @@
+import os
+import time
 from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
@@ -20,6 +22,41 @@ class AuthContext:
     permissions: set[str]
     is_platform_admin: bool
     tenant_id: UUID | None
+
+
+# Lightweight short-TTL in-process caches (disabled in test env) to avoid opening
+# 2 extra DB sessions on every authenticated API request.
+_AUTH_CACHE_TTL = 10.0
+_TENANT_CACHE_TTL = 15.0
+_auth_cache: dict[UUID, tuple[float, AuthContext]] = {}
+_tenant_by_slug_cache: dict[str, tuple[float, Tenant]] = {}
+_tenant_by_id_cache: dict[UUID, tuple[float, Tenant]] = {}
+
+
+def invalidate_auth_cache(user_id: UUID | None = None) -> None:
+    if user_id is None:
+        _auth_cache.clear()
+    else:
+        _auth_cache.pop(user_id, None)
+
+
+def invalidate_tenant_cache(tenant_id: UUID | None = None, slug: str | None = None) -> None:
+    if tenant_id is None and slug is None:
+        _tenant_by_slug_cache.clear()
+        _tenant_by_id_cache.clear()
+        return
+    if tenant_id is not None:
+        cached = _tenant_by_id_cache.pop(tenant_id, None)
+        if cached:
+            _tenant_by_slug_cache.pop(cached[1].slug, None)
+    if slug is not None:
+        cached = _tenant_by_slug_cache.pop(slug.lower().strip(), None)
+        if cached:
+            _tenant_by_id_cache.pop(cached[1].id, None)
+
+
+def _use_cache() -> bool:
+    return settings.app_env != "test" and not os.environ.get("PYTEST_CURRENT_TEST")
 
 
 async def _load_user_permissions(session: AsyncSession, user: User) -> tuple[list[str], set[str]]:
@@ -58,19 +95,28 @@ async def get_current_auth(
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from exc
 
+    now = time.monotonic()
+    if _use_cache():
+        hit = _auth_cache.get(user_id)
+        if hit and (now - hit[0]) < _AUTH_CACHE_TTL:
+            return hit[1]
+
     async with AsyncSessionLocal() as session:
         user = await session.get(User, user_id)
         if not user or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
         role_codes, perms = await _load_user_permissions(session, user)
         is_plat = user.is_platform_user and ("platform_admin" in role_codes or "platform_ops" in role_codes)
-        return AuthContext(
+        ctx = AuthContext(
             user=user,
             role_codes=role_codes,
             permissions=perms,
             is_platform_admin=is_plat,
             tenant_id=user.tenant_id,
         )
+        if _use_cache():
+            _auth_cache[user_id] = (now, ctx)
+        return ctx
 
 
 def require_permission(perm_code: str):
@@ -111,33 +157,61 @@ def extract_subdomain_slug(host: str | None) -> str | None:
     return None
 
 
+async def _get_tenant_by_id(tenant_id: UUID) -> Tenant | None:
+    now = time.monotonic()
+    if _use_cache():
+        hit = _tenant_by_id_cache.get(tenant_id)
+        if hit and (now - hit[0]) < _TENANT_CACHE_TTL:
+            return hit[1]
+    async with AsyncSessionLocal() as session:
+        tenant = await session.get(Tenant, tenant_id)
+        if tenant and _use_cache():
+            _tenant_by_id_cache[tenant.id] = (now, tenant)
+            _tenant_by_slug_cache[tenant.slug] = (now, tenant)
+        return tenant
+
+
+async def _get_tenant_by_slug(slug: str) -> Tenant | None:
+    key = slug.lower().strip()
+    now = time.monotonic()
+    if _use_cache():
+        hit = _tenant_by_slug_cache.get(key)
+        if hit and (now - hit[0]) < _TENANT_CACHE_TTL:
+            return hit[1]
+    async with AsyncSessionLocal() as session:
+        tenant = (
+            await session.execute(select(Tenant).where(Tenant.slug == key))
+        ).scalar_one_or_none()
+        if not tenant:
+            tenant = (await session.execute(select(Tenant).order_by(Tenant.slug.asc()).limit(1))).scalar_one_or_none()
+        if tenant and _use_cache():
+            _tenant_by_id_cache[tenant.id] = (now, tenant)
+            _tenant_by_slug_cache[tenant.slug] = (now, tenant)
+        return tenant
+
+
 async def resolve_current_tenant(
     request: Request,
     auth: Annotated[AuthContext, Depends(get_current_auth)],
     x_tenant_slug: Annotated[str | None, Header(alias="X-Tenant-Slug")] = None,
 ) -> Tenant:
-    async with AsyncSessionLocal() as session:
-        # Tenant-scoped users are strictly locked to their own brand!
-        if not auth.is_platform_admin:
-            if not auth.tenant_id:
-                raise HTTPException(status_code=403, detail="No brand assigned to this user")
-            tenant = await session.get(Tenant, auth.tenant_id)
-            if not tenant:
-                raise HTTPException(status_code=404, detail="Assigned tenant not found")
-            if x_tenant_slug and x_tenant_slug.lower() != tenant.slug:
-                raise HTTPException(status_code=403, detail="Cross-tenant access denied")
-            return tenant
-
-        # Platform admins can target any tenant via header, subdomain, or default to aurora
-        slug = x_tenant_slug or extract_subdomain_slug(request.headers.get("host")) or "aurora"
-        tenant = (
-            await session.execute(select(Tenant).where(Tenant.slug == slug.lower().strip()))
-        ).scalar_one_or_none()
+    # Tenant-scoped users are strictly locked to their own brand!
+    if not auth.is_platform_admin:
+        if not auth.tenant_id:
+            raise HTTPException(status_code=403, detail="No brand assigned to this user")
+        tenant = await _get_tenant_by_id(auth.tenant_id)
         if not tenant:
-            tenant = (await session.execute(select(Tenant).order_by(Tenant.slug.asc()).limit(1))).scalar_one_or_none()
-        if not tenant:
-            raise HTTPException(status_code=404, detail="Tenant not found")
+            raise HTTPException(status_code=404, detail="Assigned tenant not found")
+        if x_tenant_slug and x_tenant_slug.lower() != tenant.slug:
+            raise HTTPException(status_code=403, detail="Cross-tenant access denied")
         return tenant
+
+    # Platform admins can target any tenant via header, subdomain, or default to aurora
+    slug = x_tenant_slug or extract_subdomain_slug(request.headers.get("host")) or "aurora"
+    tenant = await _get_tenant_by_slug(slug)
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return tenant
 
 
 async def serialize_auth_me(session: AsyncSession, auth: AuthContext) -> dict:
