@@ -87,28 +87,33 @@ export default function PlatformAuditPage() {
         }
       />
 
-      <div className="overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Global audit trail table"
+        className="focus-ring overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]"
+      >
         <table className="w-full text-left text-[13.5px]">
-          <thead className="border-b border-[var(--app-border)] text-[var(--app-secondary)]">
+          <thead className="border-b border-[var(--app-border)] bg-[var(--app-raised)]/35 text-[var(--app-secondary)]">
             <tr>
-              <th className="w-8 px-3 py-3" />
-              <th className="px-4 py-3 font-medium">Brand</th>
-              <th className="px-4 py-3 font-medium">Action</th>
-              <th className="px-4 py-3 font-medium">Actor</th>
-              <th className="px-4 py-3 font-medium">Resource</th>
-              <th className="px-4 py-3 font-medium">Stamp</th>
+              <th className="w-10 px-4 py-3.5" />
+              <th className="whitespace-nowrap px-4 py-3.5 font-medium">Brand</th>
+              <th className="whitespace-nowrap px-4 py-3.5 font-medium">Action</th>
+              <th className="whitespace-nowrap px-4 py-3.5 font-medium">Actor</th>
+              <th className="whitespace-nowrap px-4 py-3.5 font-medium">Resource</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Stamp</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--app-border)]">
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={6} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   Loading global audit trail...
                 </td>
               </tr>
             ) : logs.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={6} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   No audit entries match the current search or filters.
                 </td>
               </tr>
@@ -121,16 +126,16 @@ export default function PlatformAuditPage() {
                       onClick={() => setExpandedId(open ? null : l.id)}
                       className="cursor-pointer hover:bg-[var(--app-raised)]/60"
                     >
-                      <td className="px-3 py-3 text-[var(--app-secondary)]">
+                      <td className="px-4 py-3.5 text-[var(--app-secondary)]">
                         {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </td>
-                      <td className="px-4 py-3 font-mono font-medium text-[var(--app-secondary)]">{l.tenant_slug}</td>
-                      <td className="px-4 py-3 font-mono text-[var(--app-ink)]">{l.action}</td>
-                      <td className="px-4 py-3 text-[var(--app-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-3.5 font-mono font-medium text-[var(--app-secondary)]">{l.tenant_slug}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[var(--app-ink)]">{l.action}</td>
+                      <td className="px-4 py-3.5 text-[var(--app-secondary)]">
                         {l.actor_type} · {l.actor_id}
                       </td>
-                      <td className="px-4 py-3 font-mono text-[var(--app-secondary)]">{l.resource_id}</td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[var(--app-secondary)]">{l.resource_id}</td>
+                      <td className="whitespace-nowrap px-5 py-3.5 text-right">
                         <ReceiptStamp
                           text={`${l.policy_version_tag ? `pol:${l.policy_version_tag} · ` : ""}${l.latency_ms}ms · $${Number(
                             l.cost_usd || 0
