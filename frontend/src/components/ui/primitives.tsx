@@ -89,8 +89,48 @@ export function ThemeToggle({ surface = "app", className }: { surface?: "app" | 
         className
       )}
     >
-      <Sun className="h-4 w-4 dark:hidden" strokeWidth={1.75} />
-      <Moon className="hidden h-4 w-4 dark:block" strokeWidth={1.75} />
+      <Sun className="h-4 w-4 dark:hidden" strokeWidth={1.75} aria-hidden="true" />
+      <Moon className="hidden h-4 w-4 dark:block" strokeWidth={1.75} aria-hidden="true" />
     </button>
+  );
+}
+
+/** Crisp, zero-layout-shift loading skeletons for fast perceived performance. */
+export function SkeletonBlock({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn("animate-pulse rounded-[8px] bg-[var(--app-raised)]/80", className)}
+    />
+  );
+}
+
+export function StatCardsSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-3">
+          <SkeletonBlock className="h-3.5 w-28" />
+          <SkeletonBlock className="h-8 w-24" />
+          <SkeletonBlock className="h-3 w-36" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TableSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div
+      aria-busy="true"
+      className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-3"
+    >
+      <SkeletonBlock className="h-4 w-48" />
+      <div className="space-y-2.5 pt-2">
+        {Array.from({ length: rows }).map((_, idx) => (
+          <SkeletonBlock key={idx} className="h-10 w-full" />
+        ))}
+      </div>
+    </div>
   );
 }
