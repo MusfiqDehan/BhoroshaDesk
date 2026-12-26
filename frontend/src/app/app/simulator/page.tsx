@@ -136,8 +136,8 @@ export default function SimulatorPage() {
 
   return (
     <AppShell mode="tenant" title="Customer simulator" subtitle="Live webhook, voice note & damage photo tester">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5 space-y-4">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(380px,450px)_minmax(0,1fr)]">
+        <div className="space-y-4">
           <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -288,9 +288,9 @@ export default function SimulatorPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 space-y-4">
+        <div className="min-w-0 space-y-4">
           {history.length === 0 ? (
-            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-10 text-center text-[14px] text-[var(--app-secondary)]">
+            <div className="flex min-h-[260px] items-center justify-center rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-10 text-center text-[14px] text-[var(--app-secondary)]">
               Send a message to inspect the live reply, policy version, cost, latency, and mono receipt stamp.
             </div>
           ) : (
