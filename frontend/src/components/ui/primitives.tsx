@@ -57,17 +57,17 @@ export function StatCard({
   accent?: boolean;
 }) {
   return (
-    <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+    <div className="flex flex-col justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
       <p className="text-[13.5px] font-medium text-[var(--app-secondary)]">{label}</p>
       <p
         className={cn(
-          "mt-2 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] tabular-nums",
+          "mt-2.5 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] tabular-nums",
           accent ? "text-[var(--accent-text)]" : "text-[var(--app-ink)]"
         )}
       >
         {value}
       </p>
-      <p className="mt-2.5 font-mono text-[12.5px] text-[var(--app-secondary)] tabular-nums">{meta}</p>
+      <p className="mt-3 font-mono text-[12.5px] text-[var(--app-secondary)] tabular-nums">{meta}</p>
     </div>
   );
 }
