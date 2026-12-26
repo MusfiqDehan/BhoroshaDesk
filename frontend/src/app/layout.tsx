@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Instrument_Sans, Noto_Sans_Bengali } from "next/font/google";
 import { Providers } from "@/components/providers";
 import "./globals.css";
@@ -23,6 +23,12 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "BhoroshaDesk — Multi-brand support and refund operations",
