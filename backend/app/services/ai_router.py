@@ -511,7 +511,14 @@ async def _call_gemini(system_prompt: str, user_text: str) -> AIDecision | None:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=settings.gemini_api_key)
+        client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(
+                api_version="v1beta",
+                timeout=max(10_000, int(settings.gemini_timeout_sec * 1000)),
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
         resp = client.models.generate_content(
             model=settings.gemini_model,
             contents=user_text,
