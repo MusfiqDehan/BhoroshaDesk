@@ -96,14 +96,15 @@ export function TableToolbar({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-4 flex flex-wrap items-center justify-between gap-3", className)}>
+    <div className={cn("mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between", className)}>
       <div className="relative w-full sm:min-w-[240px] sm:max-w-sm sm:flex-1">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--app-muted)]"
           strokeWidth={1.75}
+          aria-hidden="true"
         />
         <input
-          type="text"
+          type="search"
           value={searchValue}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={searchPlaceholder}
@@ -116,12 +117,12 @@ export function TableToolbar({
             aria-label="Clear search"
             className="focus-ring absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-[5px] text-[var(--app-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
           >
-            <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         {filters}
         {hasActiveFilters && onReset && (
           <button
@@ -129,7 +130,7 @@ export function TableToolbar({
             onClick={onReset}
             className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] px-3 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
           >
-            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
             Reset
           </button>
         )}
