@@ -1,9 +1,10 @@
 # Central Production VPS Stack — BhoroshaDesk
-# Requires an externally managed Traefik edge proxy owning network `traefik_proxy`.
+# Requires an externally managed Traefik v3 edge proxy owning network `traefik_proxy`.
 #
 # Domains:
 #   - Platform Apex:    bhoroshadesk.musfiqdehan.com
 #   - Brand Wildcard:   *.bhoroshadesk.musfiqdehan.com
+#   - API Docs:         https://bhoroshadesk.musfiqdehan.com/api/docs
 
 name: bhoroshadesk
 
@@ -25,7 +26,7 @@ services:
     volumes:
       - pg_data_prod:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
-      - ./infra/postgres/02-sync-app-password.sh:/docker-entrypoint-initdb.d/02-sync-app-password.sh:ro
+      - ./infra/postgres/02-set-app-password.sh:/docker-entrypoint-initdb.d/02-set-app-password.sh:ro
     networks:
       - app_network
     healthcheck:
@@ -33,14 +34,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    mem_limit: 512m
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.0
+    mem_limit: 384m
     logging: *default-logging
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
     container_name: bhoroshadesk-redis
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
       - redis_data_prod:/data
     networks:
@@ -50,7 +55,10 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-    mem_limit: 192m
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 128m
     logging: *default-logging
     restart: unless-stopped
 
@@ -69,7 +77,10 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
-    mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 96m
     logging: *default-logging
     restart: unless-stopped
 
@@ -78,10 +89,11 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: prod
     container_name: bhoroshadesk-backend
     env_file:
-      - path: ./backend/.env.prod
-        required: false
+      - path: ./.env.prod
+        required: true
     environment:
       APP_ENV: production
       LOG_FORMAT: json
@@ -103,6 +115,9 @@ services:
       - app_network
       - traefik_proxy
     stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.5
     mem_limit: 512m
     logging: *default-logging
     healthcheck:
@@ -112,10 +127,12 @@ services:
       retries: 5
       start_period: 25s
     labels:
+      - "autoheal=false"
       - "traefik.enable=true"
       - "traefik.docker.network=traefik_proxy"
-      - "traefik.http.routers.bhoroshadesk-api.rule=(Host(`bhoroshadesk.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.bhoroshadesk\\.musfiqdehan\\.com$`)) && (PathPrefix(`/api/v1`) || Path(`/webhook`) || Path(`/healthz`) || Path(`/readyz`) || PathPrefix(`/docs-api`) || Path(`/openapi.json`))"
+      - "traefik.http.routers.bhoroshadesk-api.rule=HostRegexp(`^([a-z0-9][a-z0-9-]*\\.)?bhoroshadesk\\.musfiqdehan\\.com$`) && (PathPrefix(`/api/v1`) || Path(`/api/docs`) || Path(`/api/redoc`) || Path(`/api/openapi.json`) || Path(`/webhook`) || Path(`/healthz`) || Path(`/readyz`))"
       - "traefik.http.routers.bhoroshadesk-api.entrypoints=websecure"
+      - "traefik.http.routers.bhoroshadesk-api.priority=200"
       - "traefik.http.routers.bhoroshadesk-api.tls=true"
       - "traefik.http.routers.bhoroshadesk-api.tls.certresolver=letsencrypt"
       - "traefik.http.routers.bhoroshadesk-api.tls.domains[0].main=bhoroshadesk.musfiqdehan.com"
@@ -128,8 +145,8 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/musfiqdehan}/bhoroshadesk-backend:${IMAGE_TAG:-latest}
     container_name: bhoroshadesk-worker
     env_file:
-      - path: ./backend/.env.prod
-        required: false
+      - path: ./.env.prod
+        required: true
     environment:
       APP_ENV: production
       LOG_FORMAT: json
@@ -143,6 +160,9 @@ services:
     networks:
       - app_network
     stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.75
     mem_limit: 256m
     logging: *default-logging
     restart: unless-stopped
@@ -174,6 +194,9 @@ services:
       - app_network
       - traefik_proxy
     stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.0
     mem_limit: 384m
     logging: *default-logging
     healthcheck:
@@ -183,10 +206,16 @@ services:
       retries: 5
       start_period: 20s
     labels:
+      - "autoheal=false"
       - "traefik.enable=true"
       - "traefik.docker.network=traefik_proxy"
-      - "traefik.http.routers.bhoroshadesk-web.rule=(Host(`bhoroshadesk.musfiqdehan.com`) || HostRegexp(`^[a-z0-9][a-z0-9-]*\\.bhoroshadesk\\.musfiqdehan\\.com$`)) && !PathPrefix(`/api/v1`) && !Path(`/webhook`) && !Path(`/healthz`) && !Path(`/readyz`) && !PathPrefix(`/docs-api`) && !Path(`/openapi.json`)"
+      - "traefik.http.routers.bhoroshadesk-http.rule=HostRegexp(`^([a-z0-9][a-z0-9-]*\\.)?bhoroshadesk\\.musfiqdehan\\.com$`)"
+      - "traefik.http.routers.bhoroshadesk-http.entrypoints=web"
+      - "traefik.http.routers.bhoroshadesk-http.priority=100"
+      - "traefik.http.routers.bhoroshadesk-http.middlewares=redirect-to-https@file"
+      - "traefik.http.routers.bhoroshadesk-web.rule=HostRegexp(`^([a-z0-9][a-z0-9-]*\\.)?bhoroshadesk\\.musfiqdehan\\.com$`) && !PathPrefix(`/api/v1`) && !Path(`/api/docs`) && !Path(`/api/redoc`) && !Path(`/api/openapi.json`) && !Path(`/webhook`) && !Path(`/healthz`) && !Path(`/readyz`)"
       - "traefik.http.routers.bhoroshadesk-web.entrypoints=websecure"
+      - "traefik.http.routers.bhoroshadesk-web.priority=100"
       - "traefik.http.routers.bhoroshadesk-web.tls=true"
       - "traefik.http.routers.bhoroshadesk-web.tls.certresolver=letsencrypt"
       - "traefik.http.routers.bhoroshadesk-web.tls.domains[0].main=bhoroshadesk.musfiqdehan.com"

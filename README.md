@@ -23,7 +23,7 @@ make up-build
 ```
 This automatically starts:
 - **Frontend:** `http://localhost:3005`
-- **Backend API & Webhook:** `http://localhost:8005` (`POST /webhook`, Swagger at `/docs-api`)
+- **Backend API & Webhook:** `http://localhost:8005` (`POST /webhook`, Swagger at `/api/docs`)
 - **Unmodified `mock_payments.py`:** `http://localhost:9005`
 - **PostgreSQL 17 (RLS enabled):** `localhost:5435`
 - **Redis 7:** `localhost:6385`
