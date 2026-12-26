@@ -35,7 +35,8 @@ export default function LoginPage() {
         refresh_token: res.data.refresh_token,
         expires_in: res.data.expires_in,
       });
-      await auth.refresh();
+      // Hydrate directly from login response (skips redundant /auth/me round-trip)
+      auth.hydrateFromSession(res.data);
       toast.success(`Signed in as ${res.data.user.full_name}`);
       const nextParam =
         typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
