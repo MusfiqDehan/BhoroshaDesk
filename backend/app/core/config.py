@@ -36,8 +36,8 @@ class Settings(BaseSettings):
 
     # AI providers
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-    gemini_vision_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_vision_model: str = "gemini-decision-2"
     gemini_stt_model: str = "gemini-transcribe-1"
     gemini_timeout_sec: float = 8.0
 
