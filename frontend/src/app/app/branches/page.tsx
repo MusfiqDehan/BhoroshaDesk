@@ -88,7 +88,7 @@ export default function BranchesPage() {
             filters={
               <SelectDropdown
                 ariaLabel="Filter by branch status"
-                className="w-36"
+                className="w-full sm:w-36"
                 value={status}
                 onChange={setStatus}
                 options={BRANCH_STATUS_OPTIONS}
