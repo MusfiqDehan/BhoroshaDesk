@@ -41,6 +41,7 @@ export interface AuthState {
   hasPermission: (perm: string) => boolean;
   hasFeature: (key: string) => boolean;
   switchTenant: (slug: string) => void;
+  hydrateFromSession: (me: any) => void;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -66,6 +67,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setActiveTenantSlug(me.tenant.slug);
     }
   }, []);
+
+  const hydrateFromSession = useCallback(
+    (me: any) => {
+      applyMe(me);
+      setLoading(false);
+    },
+    [applyMe]
+  );
 
   const refresh = useCallback(async () => {
     if (!getToken() && !getRefreshToken()) {
@@ -195,6 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         hasPermission,
         hasFeature,
         switchTenant,
+        hydrateFromSession,
         refresh,
         logout,
       }}
