@@ -136,7 +136,7 @@ export default function ApprovalsPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,560px),1fr))] items-start gap-4">
           {rows.map((r: any) => {
             const tone =
               r.status === "completed"
@@ -149,47 +149,49 @@ export default function ApprovalsPage() {
             return (
               <div
                 key={r.id}
-                className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5"
+                className="flex flex-col rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5"
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-[15px] font-medium">{r.order_id}</span>
-                      <StatusDot tone={tone} label={r.status.replace(/_/g, " ")} />
+                <div className="flex-1 pb-4">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="font-mono text-[15px] font-medium">{r.order_id}</span>
+                        <StatusDot tone={tone} label={r.status.replace(/_/g, " ")} />
+                      </div>
+                      <p className="font-mono text-[12px] text-[var(--app-muted)]">
+                        {r.phone_e164} · event:{r.source_event_id || "manual"}
+                      </p>
                     </div>
-                    <p className="font-mono text-[12px] text-[var(--app-muted)]">
-                      {r.phone_e164} · event:{r.source_event_id || "manual"}
-                    </p>
+                    <p className="shrink-0 font-mono text-[22px] font-medium tabular-nums">{formatBDT(r.amount_bdt)}</p>
                   </div>
-                  <p className="font-mono text-[22px] font-medium tabular-nums">{formatBDT(r.amount_bdt)}</p>
+
+                  {r.customer_message && (
+                    <p className="mt-3 rounded-[8px] bg-[var(--app-raised)] px-3.5 py-2.5 text-[14px] text-[var(--app-ink)]">
+                      “{r.customer_message}”
+                    </p>
+                  )}
+
+                  {r.damage_assessment && (
+                    <div className="mt-3 rounded-[8px] border border-[var(--app-border)] p-3.5 flex flex-wrap gap-4 items-center">
+                      {r.evidence_urls?.[0] && (
+                        <img
+                          src={r.evidence_urls[0]}
+                          alt="Damage evidence"
+                          className="h-16 w-16 rounded-[6px] object-cover border border-[var(--app-border)]"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12px] font-medium text-[var(--app-ink)]">
+                          Vision damage check · severity: {r.damage_assessment.severity} (confidence{" "}
+                          {Math.round((r.damage_assessment.confidence || 0) * 100)}%)
+                        </p>
+                        <p className="mt-0.5 text-[13px] text-[var(--app-secondary)]">{r.damage_assessment.summary}</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {r.customer_message && (
-                  <p className="mt-3 rounded-[8px] bg-[var(--app-raised)] px-3.5 py-2.5 text-[14px] text-[var(--app-ink)]">
-                    “{r.customer_message}”
-                  </p>
-                )}
-
-                {r.damage_assessment && (
-                  <div className="mt-3 rounded-[8px] border border-[var(--app-border)] p-3.5 flex flex-wrap gap-4 items-center">
-                    {r.evidence_urls?.[0] && (
-                      <img
-                        src={r.evidence_urls[0]}
-                        alt="Damage evidence"
-                        className="h-16 w-16 rounded-[6px] object-cover border border-[var(--app-border)]"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[12px] font-medium text-[var(--app-ink)]">
-                        Vision damage check · severity: {r.damage_assessment.severity} (confidence{" "}
-                        {Math.round((r.damage_assessment.confidence || 0) * 100)}%)
-                      </p>
-                      <p className="mt-0.5 text-[13px] text-[var(--app-secondary)]">{r.damage_assessment.summary}</p>
-                    </div>
-                  </div>
-                )}
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--app-border)]">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-3.5 border-t border-[var(--app-border)]">
                   <div className="flex flex-wrap items-center gap-2">
                     <ReceiptStamp
                       text={`pol:${r.policy_version_tag || "default"} · idemp:${(r.idempotency_key || "").slice(0, 8)}`}
