@@ -96,14 +96,14 @@ export default function PlatformFeaturesPage() {
           <>
             <SelectDropdown
               ariaLabel="Filter by feature category"
-              className="w-40"
+              className="w-full sm:w-40"
               value={category}
               onChange={setCategory}
               options={categoryOptions}
             />
             <SelectDropdown
               ariaLabel="Filter by global state"
-              className="w-36"
+              className="w-full sm:w-36"
               value={globalState}
               onChange={setGlobalState}
               options={GLOBAL_STATE_OPTIONS}
