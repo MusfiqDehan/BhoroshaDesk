@@ -14,11 +14,6 @@ x-backend-env: &backend-env
   ROOT_DOMAIN: localhost
   SEED_DIR: /app/seed
   JWT_SECRET: ${JWT_SECRET:-bhoroshadesk-local-dev-secret-change-in-production-32chars}
-  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-  DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
-  DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
-  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
-  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
   AUTO_REFUND_LIMIT_BDT: ${AUTO_REFUND_LIMIT_BDT:-2000}
   CORS_ORIGINS: http://localhost:3005,http://127.0.0.1:3005,http://aurora.localhost:3005,http://bytekart.localhost:3005,http://greenleaf.localhost:3005
 
@@ -148,20 +143,9 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: bhoroshadesk-ollama-local
-    profiles: ["ollama"]
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data_local:/root/.ollama
-    restart: unless-stopped
-
 volumes:
   pg_data_local:
   redis_data_local:
   backend_storage_local:
   frontend_node_modules_local:
   frontend_next_cache_local:
-  ollama_data_local:
