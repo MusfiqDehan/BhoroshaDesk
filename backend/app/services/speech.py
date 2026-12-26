@@ -54,7 +54,14 @@ async def transcribe_audio(
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=settings.gemini_api_key)
+        client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(
+                api_version="v1beta",
+                timeout=12_000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
         prompt = (
             "Transcribe this customer support voice note accurately. "
             "It may contain Bangla (Bengali script), English, or Banglish (Romanized Bangla). "
@@ -70,7 +77,10 @@ async def transcribe_audio(
             )
             used_model = settings.gemini_stt_model
         except Exception as first_exc:
-            if settings.gemini_stt_model != settings.gemini_model and "404" in str(first_exc):
+            err_text = str(first_exc)
+            if settings.gemini_stt_model != settings.gemini_model and any(
+                code in err_text for code in ("404", "503", "429", "UNAVAILABLE")
+            ):
                 resp = client.models.generate_content(
                     model=settings.gemini_model,
                     contents=[
