@@ -1,8 +1,9 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { CursorPagination } from "@/components/ui/data-controls";
+import { CursorPagination, TableToolbar } from "@/components/ui/data-controls";
 import { PasswordInput, SelectDropdown } from "@/components/ui/form-controls";
+import { StatCardsSkeleton, TableSkeleton } from "@/components/ui/primitives";
 
 describe("Reusable UI controls", () => {
   it("SelectDropdown opens, navigates with keyboard, and selects option", () => {
@@ -78,5 +79,31 @@ describe("Reusable UI controls", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(onNext).toHaveBeenCalledWith("abc");
+  });
+
+  it("TableToolbar clears search and resets filters, and skeletons mark aria-busy", () => {
+    const onSearchChange = vi.fn();
+    const onReset = vi.fn();
+
+    const { container } = render(
+      <div>
+        <TableToolbar
+          searchValue="ORD-2001"
+          onSearchChange={onSearchChange}
+          hasActiveFilters
+          onReset={onReset}
+        />
+        <StatCardsSkeleton count={2} />
+        <TableSkeleton rows={3} />
+      </div>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(onSearchChange).toHaveBeenCalledWith("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(onReset).toHaveBeenCalledTimes(1);
+
+    expect(container.querySelectorAll('[aria-busy="true"]').length).toBe(2);
   });
 });
