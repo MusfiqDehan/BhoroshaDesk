@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  Check,
   Database,
   FileText,
   Mic,
@@ -13,52 +12,6 @@ import {
   Split,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/primitives";
-
-const PLANS = [
-  {
-    code: "starter",
-    name: "Starter Brand",
-    description: "One brand launching safe Bangla, English, and Banglish order support.",
-    bdt: 4900,
-    usd: 45,
-    features: [
-      "1 brand with PostgreSQL RLS isolation",
-      "Up to 2 branches and 10,000 messages/month",
-      "Idempotent, crash-safe refunds",
-      "Effective-dated policy updates without redeploy",
-      "Gemini, DeepSeek, and local rule fallback",
-    ],
-  },
-  {
-    code: "group",
-    name: "Retail Group",
-    description: "Multi-brand operations with human approval queues and media checks.",
-    bdt: 19900,
-    usd: 179,
-    highlighted: true,
-    features: [
-      "Up to 10 brands and 25 physical branches",
-      "100,000 messages/month included",
-      "Bangla & Banglish voice STT (gemini-transcribe-1)",
-      "Vision damage check before refund approval",
-      "Full RBAC, feature matrix, and SLA alerts",
-    ],
-  },
-  {
-    code: "enterprise",
-    name: "Enterprise",
-    description: "Built for 200+ brands and 1M messages a day with custom compliance SLAs.",
-    bdt: 49900,
-    usd: 449,
-    features: [
-      "Unlimited brands and branches",
-      "Dedicated queue partitioning & read replicas",
-      "Automated red-team CI release gate",
-      "Private Cloudflare R2 bucket and SSO",
-      "Webhook HMAC signing and full audit exports",
-    ],
-  },
-];
 
 const CAPABILITIES = [
   {
@@ -94,7 +47,6 @@ const CAPABILITIES = [
 ];
 
 export default function LandingPage() {
-  const [currency, setCurrency] = useState<"BDT" | "USD">("BDT");
   const [previewApproved, setPreviewApproved] = useState(false);
 
   return (
@@ -109,7 +61,6 @@ export default function LandingPage() {
           <nav aria-label="Landing sections" className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[var(--paper-ink)]/85">
             <a href="#features" className="hover:text-[var(--paper-ink)] transition-colors">Features</a>
             <a href="#architecture" className="hover:text-[var(--paper-ink)] transition-colors">Safety</a>
-            <a href="#pricing" className="hover:text-[var(--paper-ink)] transition-colors">Pricing</a>
           </nav>
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <ThemeToggle surface="paper" />
@@ -274,81 +225,6 @@ export default function LandingPage() {
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Pricing */}
-      <section id="pricing" className="defer-section border-t border-[var(--paper-border)] bg-[var(--paper-card)]">
-        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-16 sm:py-20">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-[32px] font-medium leading-[1.15] tracking-[-0.02em]">
-                Straightforward pricing per retail group
-              </h2>
-              <p className="mt-2 text-[15px] text-[var(--paper-secondary)]">
-                Average AI inference stays under $0.005 per message with Gemini Flash and DeepSeek fallback.
-              </p>
-            </div>
-            <div className="inline-flex rounded-[8px] border border-[var(--paper-border)] bg-[var(--paper-bg)] p-1">
-              {(["BDT", "USD"] as const).map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCurrency(c)}
-                  className={`rounded-[6px] px-3 py-1.5 font-mono text-[12px] transition-colors ${
-                    currency === c
-                      ? "bg-[var(--paper-card)] text-[var(--paper-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
-                      : "text-[var(--paper-muted)] hover:text-[var(--paper-ink)]"
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {PLANS.map((plan) => (
-              <div
-                key={plan.code}
-                className={`flex flex-col rounded-[14px] border p-6 ${
-                  plan.highlighted
-                    ? "border-[var(--accent)] bg-[var(--paper-bg)]"
-                    : "border-[var(--paper-border)] bg-[var(--paper-bg)]"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[18px] font-medium">{plan.name}</h3>
-                  {plan.highlighted && (
-                    <span className="font-mono text-[12px] font-medium text-[var(--accent-text)]">Recommended</span>
-                  )}
-                </div>
-                <p className="mt-2 text-[14px] text-[var(--paper-secondary)]">{plan.description}</p>
-                <p className="mt-6 font-mono text-[32px] font-semibold leading-none tracking-[-0.02em] tabular-nums">
-                  {currency === "BDT" ? `BDT ${plan.bdt.toLocaleString("en-US")}` : `$${plan.usd}`}
-                  <span className="ml-1 font-sans text-[14px] font-normal text-[var(--paper-secondary)]">/ month</span>
-                </p>
-                <ul className="mt-6 space-y-2.5 flex-1">
-                  {plan.features.map((f) => (
-                    <li key={f} className="flex items-start gap-2.5 text-[14px] text-[var(--paper-secondary)]">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-text)]" strokeWidth={1.75} />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href="/login"
-                  className={`mt-8 inline-flex h-10 items-center justify-center rounded-[8px] text-[14px] font-medium transition-colors ${
-                    plan.highlighted
-                      ? "bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
-                      : "border border-[var(--paper-border)] bg-[var(--paper-card)] text-[var(--paper-ink)] hover:bg-[var(--paper-raised)]"
-                  }`}
-                >
-                  Start with {plan.name.split(" ")[0]}
-                </Link>
-              </div>
-            ))}
           </div>
         </div>
       </section>
