@@ -118,14 +118,14 @@ export default function PlatformTenantsPage() {
               <>
                 <SelectDropdown
                   ariaLabel="Filter brands by status"
-                  className="w-36"
+                  className="w-full sm:w-36"
                   value={status}
                   onChange={setStatus}
                   options={STATUS_OPTIONS}
                 />
                 <SelectDropdown
                   ariaLabel="Filter brands by HMAC"
-                  className="w-36"
+                  className="w-full sm:w-36"
                   value={hmac}
                   onChange={setHmac}
                   options={HMAC_OPTIONS}
