@@ -9,7 +9,7 @@ import asyncio
 import csv
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -306,6 +306,51 @@ def clean_orders_csv(csv_path: Path, valid_tenants: set[str] | None = None) -> C
         )
 
     cross_brand_collisions = sorted(oid for oid, cnt in order_id_counter.items() if cnt > 1)
+
+    # Detect suspected near-duplicate orders (same brand, customer phone, item, qty, total,
+    # normalized date, and payment method, but distinct order_id — e.g. bytekart ORD-1014 & ORD-1015).
+    # We NEVER silently delete them because two genuine identical orders are possible; instead
+    # we annotate both rows and record an "undecided" issue so operators can verify.
+    fingerprint_groups: dict[tuple[Any, ...], list[CleanedRow]] = {}
+    for rec in cleaned:
+        if rec.order_date is None or rec.total_bdt <= 0:
+            continue
+        fp = (
+            rec.tenant_slug,
+            rec.phone_e164,
+            rec.item.lower(),
+            rec.qty,
+            rec.total_bdt,
+            rec.order_date.isoformat(),
+            rec.payment_method.lower(),
+        )
+        fingerprint_groups.setdefault(fp, []).append(rec)
+
+    near_dup_groups: list[list[str]] = []
+    for group in fingerprint_groups.values():
+        if len(group) > 1:
+            ids = [r.order_id for r in group]
+            near_dup_groups.append(ids)
+            for r in group:
+                others = [oid for oid in ids if oid != r.order_id]
+                r.data_quality_notes.append(f"suspected_near_duplicate_with:{','.join(others)}")
+            issues.append(
+                IssueRecord(
+                    row_number=group[-1].row_number,
+                    tenant_slug=group[0].tenant_slug,
+                    order_id=" / ".join(ids),
+                    disposition="undecided",
+                    issue_type="suspected_near_duplicate",
+                    detail=(
+                        f"Possible duplicate orders ({', '.join(ids)}) for {group[0].tenant_slug}/{group[0].phone_e164}: "
+                        f"identical item '{group[0].item}' × {group[0].qty}, BDT {group[0].total_bdt:,}, "
+                        f"date {group[0].order_date.isoformat()}, payment {group[0].payment_method}. "
+                        "Kept both and flagged for operator review rather than silently dropping."
+                    ),
+                    raw_row={"order_ids": ids, "phone": group[0].phone_e164, "item": group[0].item, "total_bdt": group[0].total_bdt},
+                )
+            )
+
     unique_phones = len({r.phone_e164 for r in cleaned})
     summary = {
         "total_raw_rows": len(raw_rows),
@@ -313,6 +358,8 @@ def clean_orders_csv(csv_path: Path, valid_tenants: set[str] | None = None) -> C
         "loaded_clean": sum(1 for r in cleaned if r.data_quality_status == "clean"),
         "loaded_needs_review": needs_review_count,
         "loaded_unknown_status": unknown_status_count,
+        "suspected_near_duplicates": len(near_dup_groups),
+        "suspected_near_duplicate_groups": near_dup_groups,
         "duplicates_removed": duplicates_removed,
         "rejected_rows": rejected_count,
         "phone_format_fixes": phone_format_fixes,
@@ -334,7 +381,11 @@ def clean_orders_csv(csv_path: Path, valid_tenants: set[str] | None = None) -> C
 
 def render_cleaning_report_md(result: CleaningResult) -> str:
     s = result.summary
-    quarantined = [i for i in result.issues if i.issue_type in ("negative_or_zero_total", "invalid_calendar_date")]
+    quarantined = [
+        i
+        for i in result.issues
+        if i.issue_type in ("negative_or_zero_total", "invalid_calendar_date", "suspected_near_duplicate")
+    ]
     deduped = [i for i in result.issues if i.disposition == "deduplicated"]
     rejected = [i for i in result.issues if i.disposition == "rejected"]
 
@@ -342,7 +393,7 @@ def render_cleaning_report_md(result: CleaningResult) -> str:
         "# Order Data Cleaning & Quarantine Report",
         "",
         f"**Source:** `{result.source_file}`  ",
-        f"**Generated:** {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}",
+        f"**Generated:** {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}",
         "",
         "## Summary",
         "",
@@ -353,6 +404,7 @@ def render_cleaning_report_md(result: CleaningResult) -> str:
         f"| Clean records | {s['loaded_clean']} |",
         f"| Quarantined (`needs_review`) | {s['loaded_needs_review']} |",
         f"| Preserved as `status = unknown` | {s['loaded_unknown_status']} |",
+        f"| Suspected near-duplicate groups | {s.get('suspected_near_duplicates', 0)} |",
         f"| Exact duplicates removed | {s['duplicates_removed']} |",
         f"| Rejected rows | {s['rejected_rows']} |",
         f"| Phone numbers normalized to E.164 | {s['phone_format_fixes']} |",
@@ -405,12 +457,38 @@ def render_cleaning_report_md(result: CleaningResult) -> str:
     return "\n".join(lines)
 
 
-async def ingest_orders_to_db(session: AsyncSession, csv_path: Path, write_report_path: Path | None = None) -> CleaningResult:
+async def ingest_orders_to_db(
+    session: AsyncSession,
+    csv_path: Path,
+    write_report_path: Path | None = None,
+    *,
+    skip_if_already_ingested: bool = False,
+) -> CleaningResult:
     tenants = {t.slug: t for t in (await session.execute(select(Tenant))).scalars().all()}
     branches = (await session.execute(select(Branch).where(Branch.is_default.is_(True)))).scalars().all()
     default_branch_by_tenant = {b.tenant_id: b.id for b in branches}
 
     result = clean_orders_csv(csv_path, valid_tenants=set(tenants.keys()))
+
+    if write_report_path is not None:
+        write_report_path.parent.mkdir(parents=True, exist_ok=True)
+        write_report_path.write_text(render_cleaning_report_md(result), encoding="utf-8")
+
+    if skip_if_already_ingested:
+        prev_run = (
+            await session.execute(
+                select(OrderIngestionRun)
+                .where(
+                    OrderIngestionRun.source_file == result.source_file,
+                    OrderIngestionRun.total_rows == result.total_rows,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if prev_run is not None and prev_run.summary_json.get("suspected_near_duplicates") == result.summary.get(
+            "suspected_near_duplicates"
+        ):
+            return result
 
     run = OrderIngestionRun(
         source_file=result.source_file,
@@ -454,6 +532,14 @@ async def ingest_orders_to_db(session: AsyncSession, csv_path: Path, write_repor
                     data_quality_notes=rec.data_quality_notes,
                 )
             )
+        elif rec.data_quality_notes and not existing.data_quality_notes:
+            existing.data_quality_notes = rec.data_quality_notes
+        elif rec.data_quality_notes:
+            merged = list(existing.data_quality_notes)
+            for note in rec.data_quality_notes:
+                if note not in merged:
+                    merged.append(note)
+            existing.data_quality_notes = merged
 
     for issue in result.issues:
         session.add(
@@ -468,10 +554,6 @@ async def ingest_orders_to_db(session: AsyncSession, csv_path: Path, write_repor
                 raw_row=issue.raw_row,
             )
         )
-
-    if write_report_path is not None:
-        write_report_path.parent.mkdir(parents=True, exist_ok=True)
-        write_report_path.write_text(render_cleaning_report_md(result), encoding="utf-8")
 
     return result
 
