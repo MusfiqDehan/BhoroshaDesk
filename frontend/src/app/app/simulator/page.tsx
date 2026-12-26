@@ -2,7 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Mic, Paperclip, Send, Square } from "lucide-react";
+import { Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, StatusDot } from "@/components/ui/primitives";
@@ -45,6 +45,18 @@ const PRESETS = [
     tenant: "bytekart",
     from: "+8801711000003",
     text: "Do you give 2 year warranty on the monitor?",
+  },
+  {
+    label: "Human handover escalation (e11)",
+    tenant: "aurora",
+    from: "+8801711000001",
+    text: "I want to talk to a human. This is the third time!",
+  },
+  {
+    label: "Quarantined negative order (ORD-1005)",
+    tenant: "aurora",
+    from: "+8801763241552",
+    text: "Refund my order ORD-1005",
   },
 ];
 
@@ -136,10 +148,10 @@ export default function SimulatorPage() {
 
   return (
     <AppShell mode="tenant" title="Customer simulator" subtitle="Live webhook, voice note & damage photo tester">
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(380px,450px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(360px,450px)_minmax(0,1fr)]">
         <div className="space-y-4">
-          <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[12px] font-medium text-[var(--app-secondary)]">Brand (tenant)</label>
                 <SelectDropdown
@@ -195,26 +207,53 @@ export default function SimulatorPage() {
 
             <div className="space-y-2.5">
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
-                  <Paperclip className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span className="truncate">{imageFile ? imageFile.name : "Damage photo"}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => setImageFile(e.target.files?.[0] || null)}
-                  />
-                </label>
-                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
-                  <Mic className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span className="truncate">{audioFile ? audioFile.name : "Bangla voice"}</span>
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
-                  />
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label className="flex flex-1 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
+                    <Paperclip className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="truncate">{imageFile ? imageFile.name : "Damage photo"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  {imageFile && (
+                    <button
+                      type="button"
+                      aria-label="Remove damage photo"
+                      onClick={() => setImageFile(null)}
+                      className="focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-secondary)] hover:bg-[var(--app-raised)]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label className="flex flex-1 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2.5 text-[12.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)]">
+                    <Mic className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="truncate">{audioFile ? audioFile.name : "Bangla voice"}</span>
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      className="hidden"
+                      onChange={(e) => setAudioFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  {audioFile && (
+                    <button
+                      type="button"
+                      aria-label="Remove voice note"
+                      onClick={() => {
+                        setAudioFile(null);
+                        setVoiceHint("");
+                      }}
+                      className="focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-secondary)] hover:bg-[var(--app-raised)]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
