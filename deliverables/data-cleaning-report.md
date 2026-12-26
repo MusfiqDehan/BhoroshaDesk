@@ -1,7 +1,7 @@
 # Order Data Cleaning & Quarantine Report
 
 **Source:** `orders.csv`  
-**Generated:** 2026-12-25 02:11 UTC
+**Generated:** 2026-12-26 05:07 UTC
 
 ## Summary
 
@@ -12,6 +12,7 @@
 | Clean records | 182 |
 | Quarantined (`needs_review`) | 2 |
 | Preserved as `status = unknown` | 26 |
+| Suspected near-duplicate groups | 1 |
 | Exact duplicates removed | 1 |
 | Rejected rows | 0 |
 | Phone numbers normalized to E.164 | 134 |
@@ -40,6 +41,7 @@
 
 - Row 7 `aurora/ORD-1005` (`negative_or_zero_total`) — Quarantined (aurora, ORD-1005): total_bdt=-13600 (qty=2, item='Jamdani saree'). Never auto-flipped or auto-refunded.
 - Row 72 `bytekart/ORD-1010` (`invalid_calendar_date`) — Quarantined (bytekart, ORD-1010): impossible/missing date '31/11/2026'. Never guessed.
+- Row 77 `bytekart/ORD-1014 / ORD-1015` (`suspected_near_duplicate`) — Possible duplicate orders (ORD-1014, ORD-1015) for bytekart/+8801763241552: identical item '27-inch monitor' × 3, BDT 73,500, date 2026-12-05, payment card. Kept both and flagged for operator review rather than silently dropping.
 - **Missing status (26 unique rows)**: Preserved explicitly as `status = 'unknown'`. Any policy-gated cancel, address change, or refund on these orders escalates safely to a human operator.
 
 ## Rejected Rows
