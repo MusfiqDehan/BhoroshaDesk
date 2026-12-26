@@ -2,6 +2,14 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.2.1](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.2.0...v1.2.1) (2026-12-26)
+
+### Bug Fixes
+- **deploy:** check service health locally on VPS ([`c7a59cf`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/c7a59cfb190025501a7ad752dce1c745c6f220a78514730d383283ec7f31f7ae))
+
+### Documentation, Tests & Maintenance
+- Initial plan ([`621a37d`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/621a37d89b204b96e4f61140bfa1ea364819bfc00e7bf180aaea876ba741babc))
+
 ## [v1.2.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.1.0...v1.2.0) (2026-12-26)
 
 ### Features
