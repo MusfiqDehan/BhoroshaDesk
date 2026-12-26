@@ -71,17 +71,17 @@ export default function PlatformRbacPage() {
           No roles match the current search or filters.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-4">
           {roles.map((r: any) => (
-            <div key={r.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-              <div className="flex items-center justify-between">
+            <div key={r.id} className="flex flex-col rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[15px] font-medium">{r.name}</h3>
-                <span className="font-mono text-[12px] text-[var(--app-secondary)]">
+                <span className="shrink-0 font-mono text-[12px] text-[var(--app-secondary)]">
                   {r.scope} · {r.code}
                 </span>
               </div>
-              <p className="mt-1 text-[13px] text-[var(--app-secondary)]">{r.description}</p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <p className="mt-1.5 text-[13px] text-[var(--app-secondary)]">{r.description}</p>
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
                 {(r.permissions || []).map((p: string) => (
                   <span
                     key={p}
