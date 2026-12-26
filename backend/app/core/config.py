@@ -42,21 +42,23 @@ class Settings(BaseSettings):
     gemini_timeout_sec: float = 8.0
 
     deepseek_api_key: str = ""
-    deepseek_base_url: str = "https://api.deepseek.com"
-    deepseek_model: str = "deepseek-chat"
+    river_api_key: str = ""
+    deepseek_base_url: str = "https://api.river.ai/v1"
+    deepseek_model: str = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
     deepseek_timeout_sec: float = 8.0
-
-    ollama_base_url: str = ""
-    ollama_model: str = "qwen2.5:3b"
-    ollama_timeout_sec: float = 12.0
 
     # Safety & refund controls
     auto_refund_limit_bdt: int = 2000
     max_avg_cost_usd: float = 0.005
+    latency_alert_threshold_ms: int = 2500
     refund_request_timeout_sec: float = 18.0
     refund_lease_sec: int = 30
     refund_max_attempts: int = 8
     worker_poll_interval_sec: float = 1.0
+
+    @property
+    def effective_deepseek_api_key(self) -> str:
+        return (self.deepseek_api_key or self.river_api_key).strip()
 
     @property
     def cors_origin_list(self) -> list[str]:
