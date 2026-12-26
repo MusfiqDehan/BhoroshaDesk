@@ -66,14 +66,14 @@ export default function TeamPage() {
           <>
             <SelectDropdown
               ariaLabel="Filter by role"
-              className="w-44"
+              className="w-full sm:w-44"
               value={role}
               onChange={setRole}
               options={roleOptions}
             />
             <SelectDropdown
               ariaLabel="Filter by member status"
-              className="w-36"
+              className="w-full sm:w-36"
               value={status}
               onChange={setStatus}
               options={TEAM_STATUS_OPTIONS}
