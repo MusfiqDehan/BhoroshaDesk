@@ -25,6 +25,7 @@ services:
     volumes:
       - pg_data_prod:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./infra/postgres/02-sync-app-password.sh:/docker-entrypoint-initdb.d/02-sync-app-password.sh:ro
     networks:
       - app_network
     healthcheck:
