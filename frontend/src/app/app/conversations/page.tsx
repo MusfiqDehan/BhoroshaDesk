@@ -40,7 +40,8 @@ export default function ConversationsPage() {
       return apiFetch<ApiEnvelope<any[]>>(`/api/v1/tenants/current/conversations?${params.toString()}`);
     },
     enabled: !auth.loading && Boolean(auth.user),
-    refetchInterval: 10_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   });
 
@@ -75,7 +76,7 @@ export default function ConversationsPage() {
         filters={
           <SelectDropdown
             ariaLabel="Filter by handover state"
-            className="w-48"
+            className="w-full sm:w-48"
             value={handover}
             onChange={(v) => setHandover(v as "true" | "all" | "false")}
             options={[
