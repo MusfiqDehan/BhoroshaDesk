@@ -64,11 +64,18 @@ export default function BranchesPage() {
   const branches = data?.data || [];
   const pagination = data?.meta?.pagination;
   const hasFilters = Boolean(search.trim() || status !== "all");
+  const canManage = auth.hasPermission("branches.manage");
 
   return (
     <AppShell mode="tenant" title="Branches" subtitle="Physical hubs scoped under this brand">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+      <div
+        className={
+          canManage
+            ? "grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]"
+            : "w-full"
+        }
+      >
+        <div className="min-w-0">
           <TableToolbar
             searchValue={search}
             onSearchChange={setSearch}
@@ -96,14 +103,14 @@ export default function BranchesPage() {
               No branches match the current search or filters.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 h-fit">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-4">
               {branches.map((b: any) => (
-                <div key={b.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-                  <div className="flex items-center justify-between">
+                <div key={b.id} className="flex flex-col rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[12px] text-[var(--app-muted)]">{b.code}</span>
                     <StatusDot tone={b.is_active ? "positive" : "neutral"} label={b.is_default ? "Default hub" : b.is_active ? "Active" : "Inactive"} />
                   </div>
-                  <h3 className="mt-2 text-[15px] font-medium">{b.name}</h3>
+                  <h3 className="mt-2.5 text-[15px] font-medium">{b.name}</h3>
                   <p className="mt-1 text-[13px] text-[var(--app-secondary)]">{b.address || b.city}</p>
                 </div>
               ))}
@@ -120,41 +127,53 @@ export default function BranchesPage() {
           />
         </div>
 
-        {auth.hasPermission("branches.manage") && (
+        {canManage && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               createMut.mutate();
             }}
-            className="lg:col-span-5 h-fit rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4"
+            className="h-fit xl:sticky xl:top-20 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4"
           >
             <h2 className="text-[15px] font-medium">Add branch hub</h2>
-            <input
-              required
-              placeholder="Code (e.g. AUR-UTT)"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 font-mono text-[13px]"
-            />
-            <input
-              required
-              placeholder="Branch name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
-            />
-            <input
-              placeholder="City"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
-            />
-            <input
-              placeholder="Address"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
-            />
+            <div>
+              <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Branch code</label>
+              <input
+                required
+                placeholder="e.g. AUR-UTT"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 font-mono text-[13px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Branch name</label>
+              <input
+                required
+                placeholder="Uttara Flagship Hub"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12px] text-[var(--app-muted)]">City</label>
+              <input
+                placeholder="Dhaka"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Address</label>
+              <input
+                placeholder="Sector 7, Uttara"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
+              />
+            </div>
             <button
               type="submit"
               disabled={createMut.isPending}
