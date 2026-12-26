@@ -96,8 +96,8 @@ export function TableToolbar({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-4 flex flex-wrap items-center justify-between gap-2.5", className)}>
-      <div className="relative w-full sm:w-72">
+    <div className={cn("mb-4 flex flex-wrap items-center justify-between gap-3", className)}>
+      <div className="relative w-full sm:min-w-[240px] sm:max-w-sm sm:flex-1">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--app-muted)]"
           strokeWidth={1.75}
@@ -167,7 +167,7 @@ export function CursorPagination({
   return (
     <div
       className={cn(
-        "mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--app-border)] bg-[var(--app-card)] px-4 py-2.5",
+        "mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--app-border)] bg-[var(--app-card)] px-5 py-3",
         className
       )}
     >
