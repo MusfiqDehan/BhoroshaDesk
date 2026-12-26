@@ -175,7 +175,7 @@ export function AppShell({
       <p className="mt-2 mb-2 px-2 text-[12px] text-[var(--app-muted)]">
         {mode === "platform" ? "Platform controls" : "Operations"}
       </p>
-      <nav className="flex flex-col gap-1">
+      <nav className="flex flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5">
         {navItems.map((item) => {
           const active = pathname === item.href;
           const Icon = item.icon;
@@ -185,7 +185,7 @@ export function AppShell({
               href={item.href}
               onClick={() => setMobileOpen(false)}
               className={cn(
-                "focus-ring flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-[14px] transition-colors duration-150",
+                "focus-ring flex h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2.5 text-[14px] transition-colors duration-150",
                 active
                   ? "bg-[var(--app-card)] font-medium text-[var(--app-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] border border-[var(--app-border)]"
                   : "text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)] border border-transparent"
@@ -198,7 +198,7 @@ export function AppShell({
         })}
       </nav>
 
-      <div className="mt-auto border-t border-[var(--app-border)] pt-4">
+      <div className="mt-4 shrink-0 border-t border-[var(--app-border)] pt-4">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <p className="truncate text-[13px] font-medium text-[var(--app-ink)]">
@@ -227,7 +227,7 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-ink)] flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:block w-[248px] shrink-0 border-r border-[var(--app-border)] sticky top-0 h-screen">
+      <aside className="hidden lg:block w-[248px] xl:w-[256px] shrink-0 border-r border-[var(--app-border)] sticky top-0 h-dvh">
         {sidebarContent}
       </aside>
 
@@ -241,28 +241,30 @@ export function AppShell({
         </div>
       )}
 
-      <main className="flex-1 min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--app-border)] bg-[var(--app-bg)]/95 px-6 backdrop-blur-sm">
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-[var(--app-border)] bg-[var(--app-bg)]/95 px-4 sm:px-6 lg:px-8 backdrop-blur-sm">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation"
               className="lg:hidden rounded-[8px] border border-[var(--app-border)] p-1.5 text-[var(--app-secondary)]"
             >
               <Menu className="h-4 w-4" strokeWidth={1.5} />
             </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]">
-                {title}
-              </h1>
-            </div>
+            <h1 className="shrink-0 truncate text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]">
+              {title}
+            </h1>
             {subtitle && (
-              <span className="hidden sm:inline font-mono text-[12px] text-[var(--app-muted)] truncate">
-                {subtitle}
-              </span>
+              <>
+                <span aria-hidden="true" className="hidden sm:inline h-3.5 w-px shrink-0 bg-[var(--app-border)]" />
+                <span className="hidden sm:inline font-mono text-[12px] text-[var(--app-muted)] truncate">
+                  {subtitle}
+                </span>
+              </>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <span className="hidden md:inline-flex items-center gap-2 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
               <span className="h-2 w-2 rounded-full bg-[var(--positive)]" />
               RLS enforced
@@ -270,7 +272,7 @@ export function AppShell({
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1440px] p-6">{children}</div>
+        <div className="w-full flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">{children}</div>
       </main>
     </div>
   );
