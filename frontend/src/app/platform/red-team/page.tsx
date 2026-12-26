@@ -85,7 +85,7 @@ export default function PlatformRedTeamPage() {
         filters={
           <SelectDropdown
             ariaLabel="Filter runs by outcome"
-            className="w-40"
+            className="w-full sm:w-40"
             value={outcome}
             onChange={setOutcome}
             options={OUTCOME_OPTIONS}
