@@ -60,7 +60,7 @@ export default function TenantDashboardPage() {
       ) : (
         <div className="space-y-6">
           {/* 4 compact numbers-only stat cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Messages processed"
               value={String(k?.total_messages ?? 0)}
@@ -85,9 +85,9 @@ export default function TenantDashboardPage() {
           </div>
 
           {/* Primary chart (2/3) + narrow approvals & alerts list (1/3) */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-8 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-              <div className="mb-4 flex items-center justify-between">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-stretch">
+            <div className="flex flex-col xl:col-span-8 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h2 className="text-[15px] font-medium text-[var(--app-ink)]">
                     Decision latency by event
@@ -100,7 +100,7 @@ export default function TenantDashboardPage() {
                   Target &lt; 2,500 ms
                 </span>
               </div>
-              <div className="h-[300px] w-full">
+              <div className="min-h-[320px] flex-1 w-full">
                 {d?.series?.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={d.series} margin={{ top: 8, right: 24, left: 0, bottom: 0 }}>
@@ -144,9 +144,9 @@ export default function TenantDashboardPage() {
               </div>
             </div>
 
-            <div className="lg:col-span-4 space-y-6">
+            <div className="flex flex-col gap-6 xl:col-span-4">
               <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
-                <div className="flex items-center justify-between mb-3">
+                <div className="mb-3 flex items-center justify-between gap-2">
                   <h2 className="text-[15px] font-medium">Pending approvals</h2>
                   <Link href="/app/approvals" className="text-[12px] text-[var(--accent)] hover:underline">
                     View all
@@ -155,14 +155,14 @@ export default function TenantDashboardPage() {
                 {d?.pending_list?.length ? (
                   <div className="divide-y divide-[var(--app-border)]">
                     {d.pending_list.map((r: any) => (
-                      <div key={r.id} className="flex items-center justify-between py-2.5">
-                        <div>
-                          <p className="font-mono text-[13px] text-[var(--app-ink)]">{r.order_id}</p>
-                          <p className="font-mono text-[12px] text-[var(--app-secondary)]">
+                      <div key={r.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0">
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-[13px] text-[var(--app-ink)]">{r.order_id}</p>
+                          <p className="truncate font-mono text-[12px] text-[var(--app-secondary)]">
                             {r.policy_version_tag}
                           </p>
                         </div>
-                        <span className="font-mono text-[13px] font-medium tabular-nums">
+                        <span className="shrink-0 font-mono text-[13px] font-medium tabular-nums">
                           {formatBDT(r.amount_bdt)}
                         </span>
                       </div>
@@ -173,7 +173,7 @@ export default function TenantDashboardPage() {
                 )}
               </div>
 
-              <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+              <div className="flex-1 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
                 <h2 className="text-[15px] font-medium mb-3">Active alerts</h2>
                 {d?.alerts?.length ? (
                   <div className="space-y-3">
