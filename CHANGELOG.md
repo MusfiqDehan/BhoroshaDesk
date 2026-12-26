@@ -2,6 +2,21 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.2.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.1.0...v1.2.0) (2026-12-26)
+
+### Features
+- **eval:** synthesize AI red-team cases ([`3f2c687`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/3f2c6871200dc60c6416391274ee2554c0ab02b5dc807c5f9c6eb584a10544f0))
+- **vision:** add decision scoring and failover ([`afd185a`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/afd185abe4d346b93f849e3cf38df45ffe6b15e70dbe9eb3326023b9a81de3f9))
+
+### Bug Fixes
+- **speech:** retry transient provider failures ([`a70bb4a`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/a70bb4a7f2bfcc35b3fc292c8c98225328c3099cb90d9c96c556bc2e38343acb))
+- **ai:** bound Gemini request retries ([`06777c0`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/06777c06a5ec233a43b61b349370b16135033d17b3f522037a1fde4dcbfd3da4))
+
+### Documentation, Tests & Maintenance
+- **ai:** cover vision decision failover ([`d049ff4`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/d049ff47805d5be8019ffac1b50d494304008a1646725c17bec28d99a5eb4847))
+- **config:** set Gemini model defaults ([`134236c`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/134236c8cb4081bf8e163847f7cedb72711b9c7904ca3cd5f6999d895e73b759))
+- **config:** choose Gemini decision models ([`233f84a`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/233f84af0a3ada5d47d034d7d05b5dbb649476d0992feb2146d810fd3c052e8c))
+
 ## [v1.1.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.0.2...v1.1.0) (2026-12-26)
 
 ### Features
