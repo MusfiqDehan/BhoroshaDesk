@@ -386,19 +386,28 @@ jobs:
             done
             ${COMPOSE} up -d --no-build --wait postgres redis mock-payments
             ${COMPOSE} run --rm --no-deps backend sh -c "alembic upgrade head && python -m app.services.seed"
-            ${COMPOSE} up -d --no-build --remove-orphans
+            DEPLOY_HEALTHY=true
+            if ! ${COMPOSE} up -d --no-build --remove-orphans --wait --wait-timeout 120; then
+              echo "Compose services did not become healthy" >&2
+              DEPLOY_HEALTHY=false
+            fi
+            if [ "${DEPLOY_HEALTHY}" = true ] && ! ${COMPOSE} exec -T backend python -c \
+              "import json, urllib.request; status=json.load(urllib.request.urlopen('http://127.0.0.1:8005/readyz'))['status']; print(f'Backend readiness: {status}'); assert status == 'ready'"; then
+              echo "Backend readiness check failed" >&2
+              DEPLOY_HEALTHY=false
+            fi
+            if [ "${DEPLOY_HEALTHY}" = true ] && ! ${COMPOSE} exec -T frontend sh -c \
+              "wget -qO- http://127.0.0.1:3005/api/health | grep -q '\"status\":\"ok\"'"; then
+              echo "Frontend health check failed" >&2
+              DEPLOY_HEALTHY=false
+            fi
 
-            for i in $(seq 1 20); do
-              if curl -sf "https://${ROOT_DOMAIN}/readyz" | grep -q '"status":"ready"' \
-                && curl -sf "https://${ROOT_DOMAIN}/api/docs" > /dev/null \
-                && curl -sf "https://${ROOT_DOMAIN}/api/health" > /dev/null; then
-                echo "${NEW_TAG}" > .last_good_tag
-                echo "Deploy succeeded: ${NEW_TAG}"
-                docker image prune -f --filter "until=168h" > /dev/null || true
-                exit 0
-              fi
-              sleep 3
-            done
+            if [ "${DEPLOY_HEALTHY}" = true ]; then
+              echo "${NEW_TAG}" > .last_good_tag
+              echo "Deploy succeeded: ${NEW_TAG}"
+              docker image prune -f --filter "until=168h" > /dev/null || true
+              exit 0
+            fi
 
             echo "Health check failed! Rolling back to ${PREV_TAG:-none}" >&2
             if [ -n "${PREV_TAG}" ]; then
