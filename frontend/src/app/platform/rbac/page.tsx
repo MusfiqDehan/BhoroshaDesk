@@ -56,7 +56,7 @@ export default function PlatformRbacPage() {
         filters={
           <SelectDropdown
             ariaLabel="Filter roles by scope"
-            className="w-36"
+            className="w-full sm:w-36"
             value={scope}
             onChange={setScope}
             options={SCOPE_OPTIONS}
