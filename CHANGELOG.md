@@ -2,6 +2,18 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.3.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.2.1...v1.3.0) (2026-12-26)
+
+### Features
+- **data-pack:** add sample data files and customer policies ([`88c0532`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/88c0532033a029b416d0c99ad073fb3106fd3e0977e62d646443a680dc3d618e))
+
+### Performance & Refactoring
+- **page:** remove pricing plans section and related currency state ([`5f76efa`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/5f76efa85e577cff32dd89551438b63453b082cf29b4e7ff485492c7fb430135))
+
+### Documentation, Tests & Maintenance
+- **env:** update DeepSeek fallback comment for clarity ([`64dd1cd`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/64dd1cdeb3b01e6b553b05d72bd8e1e148035162ede61773259e8c25848b0f0f))
+- **README:** update quick start section and enhance demo accounts table ([`6b8297e`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/6b8297eca50a535c4191eceedbdbd315861336d89752ed834da3ec4496608a38))
+
 ## [v1.2.1](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.2.0...v1.2.1) (2026-12-26)
 
 ### Bug Fixes
