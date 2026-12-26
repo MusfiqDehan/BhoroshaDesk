@@ -112,14 +112,19 @@ export default function PlatformFeaturesPage() {
         }
       />
 
-      <div className="overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]">
-        <table className="w-full text-left text-[13px]">
-          <thead className="border-b border-[var(--app-border)] text-[var(--app-muted)]">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Feature flags matrix"
+        className="focus-ring overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]"
+      >
+        <table className="w-full text-left text-[13.5px]">
+          <thead className="border-b border-[var(--app-border)] bg-[var(--app-raised)]/35 text-[var(--app-secondary)]">
             <tr>
-              <th className="px-4 py-3 font-medium">Feature</th>
-              <th className="px-4 py-3 font-medium text-center">Global</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Feature</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium text-center">Global</th>
               {tenants.map((t: any) => (
-                <th key={t.id} className="px-4 py-3 font-medium text-center">
+                <th key={t.id} className="whitespace-nowrap px-5 py-3.5 font-medium text-center">
                   {t.name}
                 </th>
               ))}
@@ -128,26 +133,26 @@ export default function PlatformFeaturesPage() {
           <tbody className="divide-y divide-[var(--app-border)]">
             {isLoading ? (
               <tr>
-                <td colSpan={2 + tenants.length} className="px-4 py-6 text-center text-[var(--app-muted)]">
+                <td colSpan={2 + tenants.length} className="px-5 py-8 text-center text-[var(--app-muted)]">
                   Loading feature matrix...
                 </td>
               </tr>
             ) : features.length === 0 ? (
               <tr>
-                <td colSpan={2 + tenants.length} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={2 + tenants.length} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   No feature flags match the current search or filters.
                 </td>
               </tr>
             ) : (
               features.map((f: any) => (
-                <tr key={f.id}>
-                  <td className="px-4 py-3">
+                <tr key={f.id} className="hover:bg-[var(--app-raised)]/50">
+                  <td className="px-5 py-3.5">
                     <p className="font-medium text-[var(--app-ink)]">{f.name}</p>
                     <p className="font-mono text-[12px] text-[var(--app-secondary)]">
                       {f.key} · {f.category}
                     </p>
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="whitespace-nowrap px-5 py-3.5 text-center">
                     <button
                       type="button"
                       onClick={() => globalMut.mutate({ id: f.id, global_enabled: !f.global_enabled })}
@@ -165,7 +170,7 @@ export default function PlatformFeaturesPage() {
                     const label = ov === null || ov === undefined ? "Inherit" : ov ? "Force ON" : "Force OFF";
                     const nextVal = ov === null || ov === undefined ? false : ov === false ? true : null;
                     return (
-                      <td key={t.id} className="px-4 py-3 text-center">
+                      <td key={t.id} className="whitespace-nowrap px-5 py-3.5 text-center">
                         <button
                           type="button"
                           onClick={() => tenantMut.mutate({ id: f.id, tenant_id: t.id, enabled: nextVal })}
