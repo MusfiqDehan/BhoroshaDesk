@@ -27,8 +27,10 @@ async def transcribe_audio(
     audio_bytes: bytes,
     mime_type: str = "audio/ogg",
     hint_text: str | None = None,
+    *,
+    force_local: bool = False,
 ) -> TranscriptionResult:
-    if not settings.gemini_api_key:
+    if force_local or not settings.gemini_api_key:
         if hint_text:
             return TranscriptionResult(
                 text=hint_text,
