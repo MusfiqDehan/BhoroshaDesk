@@ -4,7 +4,7 @@
 
 - **Tenants (Brands):** 200 isolated brands (each with multiple physical branches).
 - **Volume:** 1,000,000 messages/day (~11.6 avg RPS, **~120 peak RPS** during Eid/flash sales).
-- **Cost Ceiling:** **< $0.005 / message** ($5,000/day ceiling — target **$0.0005–$0.0012 / message**, or **~$15k–$36k/month** including infra + AI).
+- **Cost Ceiling:** **< $0.005 / message** ($5,000/day ceiling — estimated total **~$12,507/month**, or **$0.00042 / message**, including infra + AI).
 
 ## System Diagram
 
@@ -40,7 +40,7 @@ flowchart TB
 
     CF --> TR --> API
     API --> RD
-    API -->|"SET LOCAL app.tenant_id"| PG
+    API -->|"SET LOCAL tenant_id + customer_id"| PG
     API -->|"media"| R2
     API --> ING --> KFK
     KFK --> WK

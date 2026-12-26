@@ -18,8 +18,10 @@ async def assess_damage_photo(
     mime_type: str,
     item_name: str,
     customer_claim: str,
+    *,
+    force_local: bool = False,
 ) -> dict[str, Any]:
-    if not settings.gemini_api_key:
+    if force_local or not settings.gemini_api_key:
         # Deterministic metadata-based safe placeholder when no cloud key is configured
         return {
             "damage_detected": True,

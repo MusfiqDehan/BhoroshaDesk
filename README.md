@@ -56,7 +56,7 @@ Copy `backend/.env.example` to `backend/.env.local` and set `GEMINI_API_KEY` (en
 
 ```bash
 make test-be      # Pytest: PostgreSQL RLS isolation, CSV cleaning, dedupe, out-of-order, RBAC, dual-approver race
-make eval         # 32-case automated evaluation suite (CI release gate -> deliverables/eval-report.md)
+make eval         # 36-case automated evaluation suite (CI release gate -> deliverables/eval-report.md)
 make load-test    # 50 concurrent webhooks + dual-approver race vs live mock_payments.py
 make crash-test   # SIGKILL refund worker mid-flight & verify exact-once reconciliation
 make red-team     # Automated prompt-injection & data-leak attack run
@@ -75,7 +75,8 @@ make typecheck && make lint && make test-fe
 | Two-Week Team Plan | [deliverables/team-plan.md](deliverables/team-plan.md) |
 | Client Message (≤250 words) | [deliverables/client-message.md](deliverables/client-message.md) |
 | Order Data Cleaning Report | [deliverables/data-cleaning-report.md](deliverables/data-cleaning-report.md) |
-| 32-Case Evaluation Report | [deliverables/eval-report.md](deliverables/eval-report.md) |
+| 36-Case Evaluation Report (Deterministic) | [deliverables/eval-report.md](deliverables/eval-report.md) |
+| 36-Case Evaluation Report (Live AI) | [deliverables/eval-report-live.md](deliverables/eval-report-live.md) |
 | 50-Concurrent Load Test Report | [deliverables/load-test-report.md](deliverables/load-test-report.md) |
 | Automated Red-Team Report | [deliverables/red-team-report.md](deliverables/red-team-report.md) |
 

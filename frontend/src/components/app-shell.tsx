@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Building2,
@@ -20,6 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/primitives";
@@ -67,7 +69,10 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const auth = useAuth();
+  const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (!auth.loading && !auth.user) {
@@ -75,9 +80,66 @@ export function AppShell({
     }
   }, [auth.loading, auth.user, pathname, router]);
 
+  // Sync native top-layer <dialog> for accessible mobile navigation drawer
+  useEffect(() => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+    if (mobileOpen && !dlg.open) {
+      if (typeof dlg.showModal === "function") dlg.showModal();
+      else dlg.setAttribute("open", "");
+    } else if (!mobileOpen && dlg.open) {
+      if (typeof dlg.close === "function") dlg.close();
+      else dlg.removeAttribute("open");
+    }
+  }, [mobileOpen]);
+
+  const prefetchRouteData = useCallback(
+    (href: string) => {
+      if (!auth.user) return;
+      const slug = auth.activeTenantSlug;
+      if (href === "/app") {
+        void qc.prefetchQuery({
+          queryKey: ["tenant-dashboard", slug],
+          queryFn: () => apiFetch("/api/v1/tenants/current/dashboard"),
+        });
+      } else if (href === "/app/approvals") {
+        void qc.prefetchQuery({
+          queryKey: ["tenant-refunds", slug, "", "", "", null, "next"],
+          queryFn: () => apiFetch("/api/v1/tenants/current/refunds?limit=10"),
+        });
+      } else if (href === "/app/orders") {
+        void qc.prefetchQuery({
+          queryKey: ["tenant-orders", slug, "", "", "", null, "next"],
+          queryFn: () => apiFetch("/api/v1/tenants/current/orders?limit=10"),
+        });
+      } else if (href === "/app/policies") {
+        void qc.prefetchQuery({
+          queryKey: ["tenant-policies", slug, "all", "", null, "next"],
+          queryFn: () => apiFetch("/api/v1/tenants/current/policies?limit=10&status=all"),
+        });
+      } else if (href === "/app/audit") {
+        void qc.prefetchQuery({
+          queryKey: ["tenant-audit", slug, "", "", "", null, "next"],
+          queryFn: () => apiFetch("/api/v1/tenants/current/audit?limit=10"),
+        });
+      } else if (href === "/platform") {
+        void qc.prefetchQuery({
+          queryKey: ["platform-overview", "", "all", "", null, "next"],
+          queryFn: () => apiFetch("/api/v1/platform/overview?limit=10&hmac=all"),
+        });
+      } else if (href === "/platform/tenants") {
+        void qc.prefetchQuery({
+          queryKey: ["platform-tenants", "", "all", "", null, "next"],
+          queryFn: () => apiFetch("/api/v1/platform/tenants?limit=10&hmac=all"),
+        });
+      }
+    },
+    [auth.activeTenantSlug, auth.user, qc]
+  );
+
   if (auth.loading || !auth.user) {
     return (
-      <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-secondary)] flex items-center justify-center">
+      <div className="min-h-dvh bg-[var(--app-bg)] text-[var(--app-secondary)] flex items-center justify-center">
         <p className="font-mono text-[13px]">Checking session...</p>
       </div>
     );
@@ -85,7 +147,7 @@ export function AppShell({
 
   if (mode === "platform" && !auth.user.is_platform_admin) {
     return (
-      <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-ink)] flex items-center justify-center p-6">
+      <div className="min-h-dvh bg-[var(--app-bg)] text-[var(--app-ink)] flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-[14px] border border-[var(--app-border)] bg-[var(--app-card)] p-6 space-y-4">
           <h1 className="text-[18px] font-medium">Platform administrator access required</h1>
           <p className="text-[14px] text-[var(--app-secondary)]">
@@ -102,27 +164,38 @@ export function AppShell({
     );
   }
 
-  const navItems = mode === "platform" ? PLATFORM_NAV : TENANT_NAV.filter((n) => !n.permission || auth.hasPermission(n.permission));
+  const navItems =
+    mode === "platform"
+      ? PLATFORM_NAV
+      : TENANT_NAV.filter((n) => !n.permission || auth.hasPermission(n.permission));
 
   async function handleLogout() {
     await auth.logout();
+    qc.clear();
     router.push("/login");
   }
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-[var(--app-sidebar)] p-4">
+  const renderSidebar = (isMobile = false) => (
+    <div className="flex h-full flex-col bg-[var(--app-sidebar)] p-4 safe-bottom">
       <div className="flex items-center justify-between px-2 pb-4">
-        <Link href="/" className="flex items-center gap-2 text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]">
+        <Link
+          href="/"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center gap-2 text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]"
+        >
           <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
           <span>BhoroshaDesk</span>
         </Link>
-        <button
-          type="button"
-          className="lg:hidden rounded-[6px] p-1 text-[var(--app-secondary)]"
-          onClick={() => setMobileOpen(false)}
-        >
-          <X className="h-4 w-4" strokeWidth={1.5} />
-        </button>
+        {isMobile && (
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-secondary)] hover:text-[var(--app-ink)]"
+            onClick={() => setMobileOpen(false)}
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Mode / Brand switcher */}
@@ -130,8 +203,9 @@ export function AppShell({
         <div className="mb-4 flex gap-1 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-1">
           <Link
             href="/app"
+            onClick={() => setMobileOpen(false)}
             className={cn(
-              "flex-1 rounded-[6px] px-2 py-1 text-center text-[12px] font-medium transition-colors duration-150",
+              "flex-1 rounded-[6px] px-2 py-1.5 text-center text-[12px] font-medium transition-colors duration-150",
               mode === "tenant"
                 ? "bg-[var(--app-raised)] text-[var(--app-ink)]"
                 : "text-[var(--app-muted)] hover:text-[var(--app-ink)]"
@@ -141,8 +215,9 @@ export function AppShell({
           </Link>
           <Link
             href="/platform"
+            onClick={() => setMobileOpen(false)}
             className={cn(
-              "flex-1 rounded-[6px] px-2 py-1 text-center text-[12px] font-medium transition-colors duration-150",
+              "flex-1 rounded-[6px] px-2 py-1.5 text-center text-[12px] font-medium transition-colors duration-150",
               mode === "platform"
                 ? "bg-[var(--app-raised)] text-[var(--app-ink)]"
                 : "text-[var(--app-muted)] hover:text-[var(--app-ink)]"
@@ -162,7 +237,7 @@ export function AppShell({
             disabled={!auth.user?.is_platform_admin}
             onChange={(slug) => {
               auth.switchTenant(slug);
-              router.refresh();
+              void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] || "").startsWith("tenant-") });
             }}
             options={auth.accessible_tenants.map((t) => ({
               value: t.slug,
@@ -175,7 +250,7 @@ export function AppShell({
       <p className="mt-2 mb-2 px-2 text-[12px] text-[var(--app-muted)]">
         {mode === "platform" ? "Platform controls" : "Operations"}
       </p>
-      <nav className="flex flex-col gap-1">
+      <nav aria-label={mode === "platform" ? "Platform navigation" : "Brand workspace navigation"} className="flex flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5">
         {navItems.map((item) => {
           const active = pathname === item.href;
           const Icon = item.icon;
@@ -183,9 +258,12 @@ export function AppShell({
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
+              onMouseEnter={() => prefetchRouteData(item.href)}
+              onFocus={() => prefetchRouteData(item.href)}
               onClick={() => setMobileOpen(false)}
               className={cn(
-                "focus-ring flex h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-[14px] transition-colors duration-150",
+                "focus-ring flex min-h-9 shrink-0 items-center gap-2.5 rounded-[8px] px-2.5 py-1.5 text-[14px] transition-colors duration-150",
                 active
                   ? "bg-[var(--app-card)] font-medium text-[var(--app-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] border border-[var(--app-border)]"
                   : "text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)] border border-transparent"
@@ -198,7 +276,7 @@ export function AppShell({
         })}
       </nav>
 
-      <div className="mt-auto border-t border-[var(--app-border)] pt-4">
+      <div className="mt-4 shrink-0 border-t border-[var(--app-border)] pt-4">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <p className="truncate text-[13px] font-medium text-[var(--app-ink)]">
@@ -216,7 +294,7 @@ export function AppShell({
               aria-label="Sign out"
               className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-ink)] hover:bg-[var(--app-raised)]"
             >
-              <LogOut className="h-4 w-4" strokeWidth={1.5} />
+              <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -225,52 +303,62 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-[var(--app-bg)] text-[var(--app-ink)] flex">
+    <div className="min-h-dvh bg-[var(--app-bg)] text-[var(--app-ink)] flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:block w-[248px] shrink-0 border-r border-[var(--app-border)] sticky top-0 h-screen">
-        {sidebarContent}
+      <aside className="hidden lg:block w-[248px] xl:w-[256px] shrink-0 border-r border-[var(--app-border)] sticky top-0 h-dvh">
+        {renderSidebar(false)}
       </aside>
 
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <div className="relative z-10 w-[264px] max-w-[82vw] border-r border-[var(--app-border)]">
-            {sidebarContent}
-          </div>
-        </div>
-      )}
+      {/* Native top-layer modal <dialog> for mobile navigation drawer */}
+      <dialog
+        ref={dialogRef}
+        id={drawerId}
+        aria-label="Navigation drawer"
+        onClose={() => setMobileOpen(false)}
+        onClick={(e) => {
+          if (e.target === dialogRef.current) setMobileOpen(false);
+        }}
+        className="lg:hidden m-0 h-dvh max-h-dvh w-[min(280px,84vw)] max-w-[84vw] border-0 border-r border-[var(--app-border)] bg-transparent p-0 text-[var(--app-ink)]"
+      >
+        {mobileOpen ? renderSidebar(true) : null}
+      </dialog>
 
-      <main className="flex-1 min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--app-border)] bg-[var(--app-bg)]/95 px-6 backdrop-blur-sm">
-          <div className="flex items-center gap-3 min-w-0">
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-3 border-b border-[var(--app-border)] bg-[var(--app-bg)]/95 px-4 sm:px-6 lg:px-8 backdrop-blur-sm safe-top">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden rounded-[8px] border border-[var(--app-border)] p-1.5 text-[var(--app-secondary)]"
+              aria-label="Open navigation"
+              aria-expanded={mobileOpen}
+              aria-controls={drawerId}
+              className="focus-ring lg:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-secondary)] hover:text-[var(--app-ink)]"
             >
-              <Menu className="h-4 w-4" strokeWidth={1.5} />
+              <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]">
+            <div className="min-w-0 flex items-center gap-3">
+              <h1 className="truncate text-[15px] sm:text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]">
                 {title}
               </h1>
+              {subtitle && (
+                <>
+                  <span aria-hidden="true" className="hidden md:inline h-3.5 w-px shrink-0 bg-[var(--app-border)]" />
+                  <span className="hidden md:inline font-mono text-[12px] text-[var(--app-muted)] truncate">
+                    {subtitle}
+                  </span>
+                </>
+              )}
             </div>
-            {subtitle && (
-              <span className="hidden sm:inline font-mono text-[12px] text-[var(--app-muted)] truncate">
-                {subtitle}
-              </span>
-            )}
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden md:inline-flex items-center gap-2 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden sm:inline-flex items-center gap-2 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
               <span className="h-2 w-2 rounded-full bg-[var(--positive)]" />
               RLS enforced
             </span>
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1440px] p-6">{children}</div>
+        <div className="w-full flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 safe-bottom">{children}</div>
       </main>
     </div>
   );

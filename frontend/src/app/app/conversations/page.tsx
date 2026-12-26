@@ -40,7 +40,8 @@ export default function ConversationsPage() {
       return apiFetch<ApiEnvelope<any[]>>(`/api/v1/tenants/current/conversations?${params.toString()}`);
     },
     enabled: !auth.loading && Boolean(auth.user),
-    refetchInterval: 10_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   });
 
@@ -75,7 +76,7 @@ export default function ConversationsPage() {
         filters={
           <SelectDropdown
             ariaLabel="Filter by handover state"
-            className="w-48"
+            className="w-full sm:w-48"
             value={handover}
             onChange={(v) => setHandover(v as "true" | "all" | "false")}
             options={[
@@ -96,8 +97,8 @@ export default function ConversationsPage() {
             : "No conversations match the current search or filters."}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-4 space-y-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)] xl:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]">
+          <div className="space-y-2.5">
             {rows.map((c: any) => {
               const isSelected = active?.id === c.id;
               return (
@@ -105,31 +106,31 @@ export default function ConversationsPage() {
                   key={c.id}
                   type="button"
                   onClick={() => setSelectedId(c.id)}
-                  className={`w-full rounded-[10px] border p-4 text-left transition-colors ${
+                  className={`focus-ring w-full rounded-[10px] border p-4 text-left transition-colors ${
                     isSelected
                       ? "border-[var(--accent)] bg-[var(--app-card)]"
                       : "border-[var(--app-border)] bg-[var(--app-card)] hover:bg-[var(--app-raised)]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[13px] font-medium text-[var(--app-ink)]">{c.phone_e164}</span>
+                    <span className="truncate font-mono text-[13px] font-medium text-[var(--app-ink)]">{c.phone_e164}</span>
                     <StatusDot
                       tone={c.assigned_to_human ? "warning" : "positive"}
                       label={c.assigned_to_human ? "Needs human" : "Resolved"}
                     />
                   </div>
-                  <p className="mt-1 font-mono text-[12px] text-[var(--app-secondary)]">
+                  <p className="mt-1 truncate font-mono text-[12px] text-[var(--app-secondary)]">
                     seq:{c.highest_seq} · {c.last_order_id || "no order"} · {c.last_intent || "general"}
                   </p>
                   {c.handover_reason && (
-                    <p className="mt-1 break-all text-[12px] text-[var(--warning)]">{c.handover_reason}</p>
+                    <p className="mt-1 break-words text-[12px] text-[var(--warning)]">{c.handover_reason}</p>
                   )}
                 </button>
               );
             })}
           </div>
 
-          <div className="lg:col-span-8 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
+          <div className="min-w-0 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
             {active && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--app-border)] pb-4">

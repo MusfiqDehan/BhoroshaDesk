@@ -105,6 +105,10 @@
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
+html {
+  scroll-padding-top: 4.5rem;
+}
+
 html,
 body {
   font-family: var(--font-sans);
@@ -112,9 +116,61 @@ body {
   line-height: 1.5;
   background-color: var(--app-bg);
   color: var(--app-ink);
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+img,
+video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+/* Native top-layer modal dialogs: prevent background scroll chaining without locking html/body */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(10, 12, 16, 0.52);
+  backdrop-filter: blur(2px);
+}
+
+/* Touch-friendly target sizing on coarse pointers (WCAG 2.5.5) */
+@media (pointer: coarse) {
+  :where(button, [role="combobox"], nav a) {
+    min-block-size: 40px;
+  }
+}
+
+/* Defer rendering workload for below-the-fold sections with size reservation */
+.defer-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 420px;
+}
+
+/* Safe-area padding helper for fixed/sticky bars on notched devices */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
 
 input::placeholder,

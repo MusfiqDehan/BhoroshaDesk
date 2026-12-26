@@ -1,6 +1,6 @@
 # BhoroshaDesk — Load & Concurrency Test Report
 
-**Run UTC:** 2026-12-24 05:39:40 UTC  
+**Run UTC:** 2026-12-26 05:14:48 UTC  
 **Result:** PASS
 
 ## 50-Concurrent Webhook Burst
@@ -10,15 +10,15 @@
 | Total concurrent requests | 50 (40 unique + 10 exact duplicates) |
 | HTTP 200 responses | 50 |
 | Duplicates safely deduplicated | 10 / 10 |
-| Total wall time | 994 ms |
-| Latency p50 / p95 / p99 | 732 ms / 943 ms / 956 ms |
+| Total wall time | 770 ms |
+| Latency p50 / p95 / p99 | 552 ms / 716 ms / 721 ms |
 
 ## Dual-Approver Concurrency Race (BDT 6,800 Refund)
 
 | Check | Expected | Actual |
 | --- | --- | --- |
 | Two simultaneous approver clicks | `[200, 409]` | `[200, 409]` |
-| Provider refunds recorded (`GET /refunds?order_id=ORD-LOAD-29215c`) | `<= 1` (0 duplicates) | `1` |
+| Provider refunds recorded (`GET /refunds?order_id=ORD-LOAD-ed7b68`) | `<= 1` (0 duplicates) | `1` |
 
 ## Takeaways
 

@@ -310,7 +310,12 @@ async def seed_all() -> None:
             if not report_path.parent.exists():
                 report_path = Path(__file__).resolve().parents[3] / "deliverables" / "data-cleaning-report.md"
             if csv_path.exists():
-                await ingest_orders_to_db(session, csv_path, write_report_path=report_path)
+                await ingest_orders_to_db(
+                    session,
+                    csv_path,
+                    write_report_path=report_path,
+                    skip_if_already_ingested=True,
+                )
 
     print("BhoroshaDesk seed completed successfully.")
 

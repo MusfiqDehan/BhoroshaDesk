@@ -7,7 +7,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import AuthContext, get_current_auth, serialize_auth_me
+from app.api.deps import AuthContext, get_current_auth, invalidate_auth_cache, serialize_auth_me
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.responses import err, ok
@@ -248,6 +248,7 @@ async def logout(request: Request, body: LogoutIn | None = Body(default=None)):
                     await session.execute(select(RefreshToken).where(RefreshToken.token_hash == digest))
                 ).scalar_one_or_none()
                 if row:
+                    invalidate_auth_cache(row.user_id)
                     if all_sessions:
                         await session.execute(
                             update(RefreshToken)

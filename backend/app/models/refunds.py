@@ -23,6 +23,12 @@ class RefundRequest(Base):
             unique=True,
             postgresql_where=text("status NOT IN ('rejected', 'failed_manual_review')"),
         ),
+        Index(
+            "uq_active_refund_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("status NOT IN ('rejected', 'failed_manual_review')"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -37,7 +43,7 @@ class RefundRequest(Base):
 
     # pending_approval | approved_queued | auto_queued | dispatching | completed | rejected | failed_manual_review
     status: Mapped[str] = mapped_column(String(48), nullable=False, default="pending_approval", index=True)
-    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     requires_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     policy_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("brand_policies.id", ondelete="SET NULL"), nullable=True)
@@ -63,6 +69,14 @@ class RefundJob(Base):
     """Durable transactional outbox row for crash-safe payment execution."""
 
     __tablename__ = "refund_jobs"
+    __table_args__ = (
+        Index(
+            "uq_active_refund_job_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("state <> 'failed_manual_review'"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -72,7 +86,7 @@ class RefundJob(Base):
     tenant_slug: Mapped[str] = mapped_column(String(64), nullable=False)
     order_id: Mapped[str] = mapped_column(String(64), nullable=False)
     amount_bdt: Mapped[int] = mapped_column(Integer, nullable=False)
-    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
 
     # pending | dispatching | completed | failed_manual_review
     state: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)

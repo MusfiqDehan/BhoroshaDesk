@@ -1,12 +1,12 @@
 import secrets
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, exists, func, or_, select
 
-from app.api.deps import AuthContext, require_permission, require_platform_user
+from app.api.deps import AuthContext, invalidate_tenant_cache, require_permission, require_platform_user
 from app.core.config import settings
 from app.core.database import platform_session
 from app.core.pagination import Direction, InvalidCursorError, paginate_scalars
@@ -28,7 +28,6 @@ from app.models import (
     User,
     WebhookEvent,
 )
-from app.services.features import resolve_tenant_features
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 
@@ -76,18 +75,34 @@ async def platform_overview(
     direction: Direction = Query(default="next"),
 ):
     async with platform_session() as session:
+        # 1. Global totals in compact grouped queries (zero N+1!)
         total_brands = int((await session.execute(select(func.count(Tenant.id)))).scalar() or 0)
-        total_events = int((await session.execute(select(func.count(WebhookEvent.id)))).scalar() or 0)
-        avg_cost = float((await session.execute(select(func.avg(WebhookEvent.cost_usd)))).scalar() or 0.0)
-        avg_latency = int((await session.execute(select(func.avg(WebhookEvent.latency_ms)))).scalar() or 0)
-        pending_approvals = int(
-            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.status == "pending_approval"))).scalar() or 0
+        ev_totals = (
+            await session.execute(
+                select(
+                    func.count(WebhookEvent.id).label("total_events"),
+                    func.coalesce(func.avg(WebhookEvent.cost_usd), 0.0).label("avg_cost"),
+                    func.coalesce(func.avg(WebhookEvent.latency_ms), 0.0).label("avg_latency"),
+                    func.coalesce(
+                        func.percentile_cont(0.95).within_group(WebhookEvent.latency_ms), 0.0
+                    ).label("p95_latency"),
+                    func.count(WebhookEvent.id)
+                    .filter(WebhookEvent.status == "failed_safe")
+                    .label("failed_events"),
+                )
+            )
+        ).one()
+        ref_totals = dict(
+            (
+                await session.execute(select(RefundRequest.status, func.count(RefundRequest.id)).group_by(RefundRequest.status))
+            ).all()
         )
-        completed_refunds = int(
-            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.status == "completed"))).scalar() or 0
-        )
+        pending_approvals = int(ref_totals.get("pending_approval", 0))
+        completed_refunds = int(ref_totals.get("completed", 0))
+        failed_refunds = int(ref_totals.get("failed_manual_review", 0))
         open_alerts = int(
-            (await session.execute(select(func.count(AlertEvent.id)).where(AlertEvent.acknowledged.is_(False)))).scalar() or 0
+            (await session.execute(select(func.count(AlertEvent.id)).where(AlertEvent.acknowledged.is_(False)))).scalar()
+            or 0
         )
         latest_rt = (
             await session.execute(select(RedTeamRun).order_by(desc(RedTeamRun.created_at)).limit(1))
@@ -125,14 +140,83 @@ async def platform_overview(
         except InvalidCursorError as exc:
             return err("INVALID_CURSOR", str(exc), status_code=400)
 
+        # 2. Bulk per-brand metrics via GROUP BY (eliminates 4N N+1 queries and adds latency/failures/alerts!)
+        tenant_ids = [t.id for t in tenants]
+        ev_by_tid: dict[UUID, Any] = {}
+        ref_by_tid: dict[UUID, tuple[int, int]] = {}
+        br_by_tid: dict[UUID, int] = {}
+        alert_by_tid: dict[UUID, int] = {}
+
+        if tenant_ids:
+            ev_rows = (
+                await session.execute(
+                    select(
+                        WebhookEvent.tenant_id,
+                        func.count(WebhookEvent.id).label("cnt"),
+                        func.coalesce(func.avg(WebhookEvent.cost_usd), 0.0).label("avg_c"),
+                        func.coalesce(
+                            func.percentile_cont(0.95).within_group(WebhookEvent.latency_ms), 0.0
+                        ).label("p95_lat"),
+                        func.count(WebhookEvent.id)
+                        .filter(WebhookEvent.status == "failed_safe")
+                        .label("failed_ev"),
+                    )
+                    .where(WebhookEvent.tenant_id.in_(tenant_ids))
+                    .group_by(WebhookEvent.tenant_id)
+                )
+            ).all()
+            ev_by_tid = {r.tenant_id: r for r in ev_rows}
+
+            ref_rows = (
+                await session.execute(
+                    select(
+                        RefundRequest.tenant_id,
+                        func.count(RefundRequest.id)
+                        .filter(RefundRequest.status == "pending_approval")
+                        .label("pend"),
+                        func.count(RefundRequest.id)
+                        .filter(RefundRequest.status == "failed_manual_review")
+                        .label("failed"),
+                    )
+                    .where(RefundRequest.tenant_id.in_(tenant_ids))
+                    .group_by(RefundRequest.tenant_id)
+                )
+            ).all()
+            ref_by_tid = {r.tenant_id: (int(r.pend or 0), int(r.failed or 0)) for r in ref_rows}
+
+            br_rows = (
+                await session.execute(
+                    select(Branch.tenant_id, func.count(Branch.id))
+                    .where(Branch.tenant_id.in_(tenant_ids))
+                    .group_by(Branch.tenant_id)
+                )
+            ).all()
+            br_by_tid = {tid: int(cnt or 0) for tid, cnt in br_rows}
+
+            al_rows = (
+                await session.execute(
+                    select(AlertEvent.tenant_id, func.count(AlertEvent.id))
+                    .where(AlertEvent.tenant_id.in_(tenant_ids), AlertEvent.acknowledged.is_(False))
+                    .group_by(AlertEvent.tenant_id)
+                )
+            ).all()
+            alert_by_tid = {tid: int(cnt or 0) for tid, cnt in al_rows}
+
+        # 3. Recent cross-brand alerts for the platform alert panel
+        all_tenant_slugs = {
+            tid: slug for tid, slug in (await session.execute(select(Tenant.id, Tenant.slug))).all()
+        }
+        recent_alerts = (
+            await session.execute(
+                select(AlertEvent).order_by(AlertEvent.acknowledged.asc(), desc(AlertEvent.created_at)).limit(8)
+            )
+        ).scalars().all()
+
         brand_rows = []
         for t in tenants:
-            cnt = int((await session.execute(select(func.count(WebhookEvent.id)).where(WebhookEvent.tenant_id == t.id))).scalar() or 0)
-            pend = int(
-                (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == t.id, RefundRequest.status == "pending_approval"))).scalar() or 0
-            )
-            br_cnt = int((await session.execute(select(func.count(Branch.id)).where(Branch.tenant_id == t.id))).scalar() or 0)
-            avg_c = float((await session.execute(select(func.avg(WebhookEvent.cost_usd)).where(WebhookEvent.tenant_id == t.id))).scalar() or 0.0)
+            ev_r = ev_by_tid.get(t.id)
+            pend, fail_ref = ref_by_tid.get(t.id, (0, 0))
+            fail_ev = int(ev_r.failed_ev or 0) if ev_r else 0
             brand_rows.append(
                 {
                     "id": str(t.id),
@@ -140,10 +224,15 @@ async def platform_overview(
                     "name": t.name,
                     "status": t.status,
                     "subdomain": t.subdomain,
-                    "messages": cnt,
+                    "messages": int(ev_r.cnt or 0) if ev_r else 0,
                     "pending_approvals": pend,
-                    "branches": br_cnt,
-                    "avg_cost_usd": round(avg_c, 6),
+                    "failed_refunds": fail_ref,
+                    "failed_events": fail_ev,
+                    "failures": fail_ref + fail_ev,
+                    "open_alerts": alert_by_tid.get(t.id, 0),
+                    "branches": br_by_tid.get(t.id, 0),
+                    "avg_cost_usd": round(float(ev_r.avg_c or 0.0), 6) if ev_r else 0.0,
+                    "p95_latency_ms": int(round(float(ev_r.p95_lat or 0.0))) if ev_r else 0,
                     "auto_refund_limit_bdt": t.auto_refund_limit_bdt,
                     "webhook_hmac_required": t.webhook_hmac_required,
                 }
@@ -153,19 +242,60 @@ async def platform_overview(
             {
                 "totals": {
                     "brands": total_brands,
-                    "messages": total_events,
-                    "avg_cost_usd": round(avg_cost, 6),
+                    "messages": int(ev_totals.total_events or 0),
+                    "avg_cost_usd": round(float(ev_totals.avg_cost or 0.0), 6),
                     "cost_budget_usd": settings.max_avg_cost_usd,
-                    "avg_latency_ms": avg_latency,
+                    "avg_latency_ms": int(round(float(ev_totals.avg_latency or 0.0))),
+                    "p95_latency_ms": int(round(float(ev_totals.p95_latency or 0.0))),
                     "pending_approvals": pending_approvals,
                     "completed_refunds": completed_refunds,
+                    "failed_refunds": failed_refunds,
+                    "failed_events": int(ev_totals.failed_events or 0),
+                    "total_failures": failed_refunds + int(ev_totals.failed_events or 0),
                     "open_alerts": open_alerts,
                     "red_team_pass_rate": latest_rt.pass_rate if latest_rt else None,
                 },
                 "brands": brand_rows,
+                "alerts": [
+                    {
+                        "id": str(a.id),
+                        "tenant_slug": all_tenant_slugs.get(a.tenant_id, "platform") if a.tenant_id else "platform",
+                        "severity": a.severity,
+                        "alert_type": a.alert_type,
+                        "title": a.title,
+                        "message": a.message,
+                        "acknowledged": a.acknowledged,
+                        "created_at": a.created_at.isoformat(),
+                    }
+                    for a in recent_alerts
+                ],
             },
             pagination=page_meta,
         )
+
+
+@router.post("/alerts/{alert_id}/acknowledge")
+async def platform_acknowledge_alert(
+    alert_id: UUID,
+    auth: Annotated[AuthContext, Depends(require_platform_user())],
+):
+    async with platform_session() as session:
+        alert = await session.get(AlertEvent, alert_id)
+        if not alert:
+            return err("NOT_FOUND", "Alert not found", status_code=404)
+        alert.acknowledged = True
+        session.add(
+            AuditLog(
+                tenant_id=alert.tenant_id,
+                actor_type="human",
+                actor_id=auth.user.email,
+                action="platform.alert.acknowledged",
+                resource_type="alert_event",
+                resource_id=str(alert.id),
+                outputs_json={"alert_type": alert.alert_type, "title": alert.title},
+            )
+        )
+        return ok({"id": str(alert.id), "acknowledged": True})
 
 
 @router.get("/tenants")
@@ -212,10 +342,39 @@ async def list_tenants(
         except InvalidCursorError as exc:
             return err("INVALID_CURSOR", str(exc), status_code=400)
 
+        # Bulk-load branches, features, plan_features, and overrides in 4 queries (eliminates 4N N+1!)
+        tenant_ids = [t.id for t in tenants]
+        br_by_tid: dict[UUID, int] = {}
+        if tenant_ids:
+            br_rows = (
+                await session.execute(
+                    select(Branch.tenant_id, func.count(Branch.id))
+                    .where(Branch.tenant_id.in_(tenant_ids))
+                    .group_by(Branch.tenant_id)
+                )
+            ).all()
+            br_by_tid = {tid: int(cnt or 0) for tid, cnt in br_rows}
+
+        all_feats = (await session.execute(select(FeatureDefinition))).scalars().all()
+        all_pfs = (await session.execute(select(PlanFeature))).scalars().all()
+        pf_map = {(pf.plan_id, pf.feature_id): pf.enabled for pf in all_pfs}
+        all_ovs = (
+            (await session.execute(select(TenantFeatureOverride).where(TenantFeatureOverride.tenant_id.in_(tenant_ids))))
+            .scalars()
+            .all()
+            if tenant_ids
+            else []
+        )
+        ov_map = {(ov.tenant_id, ov.feature_id): ov.enabled for ov in all_ovs}
+
         items = []
         for t in tenants:
-            br_cnt = int((await session.execute(select(func.count(Branch.id)).where(Branch.tenant_id == t.id))).scalar() or 0)
-            feats = await resolve_tenant_features(session, t)
+            enabled_feats = []
+            for f in all_feats:
+                plan_on = pf_map.get((t.plan_id, f.id), f.global_enabled) if t.plan_id else f.global_enabled
+                ov_val = ov_map.get((t.id, f.id), None)
+                if f.global_enabled and (ov_val if ov_val is not None else plan_on):
+                    enabled_feats.append(f.key)
             items.append(
                 {
                     "id": str(t.id),
@@ -228,8 +387,8 @@ async def list_tenants(
                     "auto_refund_limit_bdt": t.auto_refund_limit_bdt,
                     "webhook_hmac_required": t.webhook_hmac_required,
                     "has_webhook_secret": bool(t.webhook_secret),
-                    "branch_count": br_cnt,
-                    "enabled_features": [k for k, v in feats.items() if v["tenant_enabled"]],
+                    "branch_count": br_by_tid.get(t.id, 0),
+                    "enabled_features": enabled_feats,
                     "created_at": t.created_at.isoformat(),
                 }
             )
@@ -277,6 +436,7 @@ async def create_tenant(
                 outputs_json={"slug": tenant.slug, "name": tenant.name},
             )
         )
+        invalidate_tenant_cache()
         return ok({"id": str(tenant.id), "slug": tenant.slug, "subdomain": tenant.subdomain}, status_code=201)
 
 
@@ -322,6 +482,7 @@ async def update_tenant(
                 inputs_json=body.model_dump(exclude_none=True),
             )
         )
+        invalidate_tenant_cache(tenant.id, tenant.slug)
         return ok(
             {
                 "id": str(tenant.id),
@@ -715,5 +876,6 @@ async def list_red_team_runs(
 async def trigger_red_team(auth: Annotated[AuthContext, Depends(require_permission("platform.redteam.run"))]):
     from evals.red_team import run_red_team_suite
 
-    report = await run_red_team_suite(triggered_by=auth.user.email, persist=True)
+    mode = "live" if settings.gemini_api_key else "deterministic"
+    report = await run_red_team_suite(triggered_by=auth.user.email, persist=True, mode=mode)
     return ok(report)

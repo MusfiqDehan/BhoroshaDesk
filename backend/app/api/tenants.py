@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, exists, func, or_, select
+from sqlalchemy import case, desc, exists, func, or_, select
 
 from app.api.deps import AuthContext, require_permission, resolve_current_tenant
 from app.core.config import settings
@@ -31,6 +31,7 @@ from app.models import (
     UserRole,
     WebhookEvent,
 )
+from app.services.ingestion import parse_order_date
 from app.services.policy_engine import extract_structured_rules_from_md
 from app.services.storage import get_storage
 
@@ -94,48 +95,86 @@ async def tenant_dashboard(
     _auth: Annotated[AuthContext, Depends(require_permission("analytics.read"))],
 ):
     async with tenant_session(tenant.id) as session:
-        events = (
+        # 1. Single SQL aggregate over webhook_events (no ORM JSONB loading!)
+        ev_agg = (
             await session.execute(
-                select(WebhookEvent).where(WebhookEvent.tenant_id == tenant.id).order_by(desc(WebhookEvent.created_at)).limit(200)
+                select(
+                    func.count(WebhookEvent.id).label("total_msgs"),
+                    func.coalesce(func.avg(WebhookEvent.cost_usd), 0.0).label("avg_cost"),
+                    func.coalesce(
+                        func.percentile_cont(0.95).within_group(WebhookEvent.latency_ms), 0.0
+                    ).label("p95_lat"),
+                    func.count(WebhookEvent.id)
+                    .filter(WebhookEvent.status == "failed_safe")
+                    .label("failed_events"),
+                ).where(WebhookEvent.tenant_id == tenant.id)
             )
-        ).scalars().all()
-        total_msgs = int((await session.execute(select(func.count(WebhookEvent.id)).where(WebhookEvent.tenant_id == tenant.id))).scalar() or 0)
-        pending_approvals = int(
-            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "pending_approval"))).scalar() or 0
+        ).one()
+
+        # 2. Lightweight 24-row projection for latency/cost chart (skips raw_payload/response_json)
+        series_rows = (
+            await session.execute(
+                select(
+                    WebhookEvent.event_id,
+                    WebhookEvent.latency_ms,
+                    WebhookEvent.cost_usd,
+                    WebhookEvent.model_used,
+                )
+                .where(WebhookEvent.tenant_id == tenant.id)
+                .order_by(desc(WebhookEvent.created_at))
+                .limit(24)
+            )
+        ).all()
+
+        # 3. Single GROUP BY query for refund status breakdown
+        ref_counts = dict(
+            (
+                await session.execute(
+                    select(RefundRequest.status, func.count(RefundRequest.id))
+                    .where(RefundRequest.tenant_id == tenant.id)
+                    .group_by(RefundRequest.status)
+                )
+            ).all()
         )
-        completed_refunds = int(
-            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "completed"))).scalar() or 0
-        )
-        failed_refunds = int(
-            (await session.execute(select(func.count(RefundRequest.id)).where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "failed_manual_review"))).scalar() or 0
-        )
+        pending_approvals = int(ref_counts.get("pending_approval", 0))
+        completed_refunds = int(ref_counts.get("completed", 0))
+        failed_refunds = int(ref_counts.get("failed_manual_review", 0))
+        failed_events = int(ev_agg.failed_events or 0)
+
+        # 4. Top 10 alerts & top 5 pending approvals (both backed by composite indexes)
         alerts = (
             await session.execute(
-                select(AlertEvent).where(AlertEvent.tenant_id == tenant.id).order_by(desc(AlertEvent.created_at)).limit(10)
+                select(AlertEvent)
+                .where(AlertEvent.tenant_id == tenant.id)
+                .order_by(desc(AlertEvent.created_at))
+                .limit(10)
             )
         ).scalars().all()
         pending_list = (
             await session.execute(
-                select(RefundRequest)
+                select(
+                    RefundRequest.id,
+                    RefundRequest.order_id,
+                    RefundRequest.amount_bdt,
+                    RefundRequest.policy_version_tag,
+                    RefundRequest.created_at,
+                )
                 .where(RefundRequest.tenant_id == tenant.id, RefundRequest.status == "pending_approval")
                 .order_by(desc(RefundRequest.created_at))
                 .limit(5)
             )
-        ).scalars().all()
+        ).all()
 
-        latencies = sorted(e.latency_ms for e in events)
-        p95 = latencies[int(0.95 * (len(latencies) - 1))] if latencies else 0
-        avg_cost = (sum(e.cost_usd for e in events) / len(events)) if events else 0.0
+        open_alerts_cnt = sum(1 for a in alerts if not a.acknowledged)
 
-        # Build series for primary chart
         series = [
             {
-                "label": e.event_id,
-                "latency_ms": e.latency_ms,
-                "cost_usd_milli": round(e.cost_usd * 1000, 4),
-                "model": e.model_used,
+                "label": row.event_id,
+                "latency_ms": int(row.latency_ms or 0),
+                "cost_usd_milli": round(float(row.cost_usd or 0.0) * 1000, 4),
+                "model": row.model_used,
             }
-            for e in reversed(events[:24])
+            for row in reversed(series_rows)
         ]
 
         return ok(
@@ -148,13 +187,16 @@ async def tenant_dashboard(
                     "auto_refund_limit_bdt": tenant.auto_refund_limit_bdt,
                 },
                 "kpis": {
-                    "total_messages": total_msgs,
-                    "avg_cost_usd": round(avg_cost, 6),
+                    "total_messages": int(ev_agg.total_msgs or 0),
+                    "avg_cost_usd": round(float(ev_agg.avg_cost or 0.0), 6),
                     "cost_budget_usd": settings.max_avg_cost_usd,
-                    "p95_latency_ms": p95,
+                    "p95_latency_ms": int(round(float(ev_agg.p95_lat or 0.0))),
                     "pending_approvals": pending_approvals,
                     "completed_refunds": completed_refunds,
                     "failed_refunds": failed_refunds,
+                    "failed_events": failed_events,
+                    "total_failures": failed_refunds + failed_events,
+                    "open_alerts": open_alerts_cnt,
                 },
                 "series": series,
                 "pending_list": [
@@ -295,6 +337,11 @@ async def resolve_order_issue(
             order.status = body.status
         if body.total_bdt is not None and body.total_bdt > 0:
             order.total_bdt = body.total_bdt
+        if body.order_date:
+            parsed_dt, _meta = parse_order_date(body.order_date)
+            if parsed_dt is None:
+                return err("INVALID_DATE", f"Invalid calendar date: '{body.order_date}'", status_code=400)
+            order.order_date = parsed_dt
         order.data_quality_status = "resolved"
         order.data_quality_notes = list(order.data_quality_notes or []) + [f"resolved_by:{auth.user.email}:{body.note}"]
         session.add(
@@ -306,9 +353,24 @@ async def resolve_order_issue(
                 resource_type="order",
                 resource_id=order.order_id,
                 inputs_json=body.model_dump(exclude_none=True),
+                outputs_json={
+                    "status": order.status,
+                    "total_bdt": order.total_bdt,
+                    "order_date": order.order_date.isoformat() if order.order_date else None,
+                    "data_quality_status": order.data_quality_status,
+                },
             )
         )
-        return ok({"id": str(order.id), "order_id": order.order_id, "data_quality_status": order.data_quality_status})
+        return ok(
+            {
+                "id": str(order.id),
+                "order_id": order.order_id,
+                "status": order.status,
+                "total_bdt": order.total_bdt,
+                "order_date": order.order_date.isoformat() if order.order_date else None,
+                "data_quality_status": order.data_quality_status,
+            }
+        )
 
 
 @router.get("/tenants/current/refunds")
@@ -355,12 +417,27 @@ async def list_refunds(
         except InvalidCursorError as exc:
             return err("INVALID_CURSOR", str(exc), status_code=400)
 
+        # Batch-load all referenced MediaAssets in ONE query (eliminates N+1!)
+        all_asset_ids: set[UUID] = set()
+        for r in rows:
+            for aid in r.evidence_asset_ids or []:
+                try:
+                    all_asset_ids.add(UUID(aid))
+                except Exception:
+                    pass
+        assets_by_id: dict[UUID, MediaAsset] = {}
+        if all_asset_ids:
+            asset_rows = (
+                await session.execute(select(MediaAsset).where(MediaAsset.id.in_(all_asset_ids)))
+            ).scalars().all()
+            assets_by_id = {a.id: a for a in asset_rows}
+
         items = []
         for r in rows:
             evidence_urls = []
             for aid in r.evidence_asset_ids or []:
                 try:
-                    asset = await session.get(MediaAsset, UUID(aid))
+                    asset = assets_by_id.get(UUID(aid))
                     if asset and asset.media_type == "image":
                         evidence_urls.append(storage.presign_download(asset.storage_key))
                 except Exception:
@@ -500,7 +577,10 @@ async def reject_refund(
                 action="refund.rejected",
                 resource_type="refund_request",
                 resource_id=str(req.id),
-                outputs_json={"reason": body.reason},
+                policy_version_id=req.policy_version_id,
+                policy_version_tag=req.policy_version_tag,
+                inputs_json={"order_id": req.order_id, "amount_bdt": req.amount_bdt},
+                outputs_json={"status": "rejected", "reason": body.reason},
             )
         )
         return ok({"id": str(req.id), "status": req.status})
@@ -703,20 +783,18 @@ async def list_conversations(
     direction: Direction = Query(default="next"),
 ):
     async with tenant_session(tenant.id) as session:
-        all_total = int(
-            (await session.execute(select(func.count(Conversation.id)).where(Conversation.tenant_id == tenant.id))).scalar()
-            or 0
-        )
-        needs_human_total = int(
-            (
-                await session.execute(
-                    select(func.count(Conversation.id)).where(
-                        Conversation.tenant_id == tenant.id, Conversation.assigned_to_human.is_(True)
-                    )
-                )
-            ).scalar()
-            or 0
-        )
+        totals_row = (
+            await session.execute(
+                select(
+                    func.count(Conversation.id).label("all_total"),
+                    func.coalesce(
+                        func.sum(case((Conversation.assigned_to_human.is_(True), 1), else_=0)), 0
+                    ).label("needs_human_total"),
+                ).where(Conversation.tenant_id == tenant.id)
+            )
+        ).one()
+        all_total = int(totals_row.all_total or 0)
+        needs_human_total = int(totals_row.needs_human_total or 0)
 
         stmt = select(Conversation).where(Conversation.tenant_id == tenant.id)
         if handover == "true":
@@ -749,26 +827,33 @@ async def list_conversations(
         except InvalidCursorError as exc:
             return err("INVALID_CURSOR", str(exc), status_code=400)
 
-        items = []
-        for c in convs:
-            evs = (
+        # Batch-load lightweight event projections for all conversations in ONE query (eliminates N+1!)
+        conv_ids = [c.id for c in convs]
+        events_by_conv: dict[UUID, list[dict]] = {cid: [] for cid in conv_ids}
+        if conv_ids:
+            ev_rows = (
                 await session.execute(
-                    select(WebhookEvent)
-                    .where(WebhookEvent.conversation_id == c.id)
+                    select(
+                        WebhookEvent.conversation_id,
+                        WebhookEvent.event_id,
+                        WebhookEvent.seq,
+                        WebhookEvent.message_text,
+                        WebhookEvent.transcript_text,
+                        WebhookEvent.reply_text,
+                        WebhookEvent.action_taken,
+                        WebhookEvent.status,
+                        WebhookEvent.model_used,
+                        WebhookEvent.cost_usd,
+                        WebhookEvent.latency_ms,
+                        WebhookEvent.response_json["receipt_stamp"].astext.label("receipt_stamp"),
+                    )
+                    .where(WebhookEvent.conversation_id.in_(conv_ids))
                     .order_by(WebhookEvent.seq.asc(), WebhookEvent.created_at.asc())
                 )
-            ).scalars().all()
-            items.append(
-                {
-                    "id": str(c.id),
-                    "phone_e164": c.phone_e164,
-                    "highest_seq": c.highest_seq,
-                    "last_intent": c.last_intent,
-                    "last_order_id": c.last_order_id,
-                    "assigned_to_human": c.assigned_to_human,
-                    "handover_reason": c.handover_reason,
-                    "last_message_at": c.last_message_at.isoformat(),
-                    "events": [
+            ).all()
+            for e in ev_rows:
+                if e.conversation_id in events_by_conv:
+                    events_by_conv[e.conversation_id].append(
                         {
                             "event_id": e.event_id,
                             "seq": e.seq,
@@ -780,12 +865,24 @@ async def list_conversations(
                             "model_used": e.model_used,
                             "cost_usd": e.cost_usd,
                             "latency_ms": e.latency_ms,
-                            "receipt_stamp": (e.response_json or {}).get("receipt_stamp", ""),
+                            "receipt_stamp": e.receipt_stamp or "",
                         }
-                        for e in evs
-                    ],
-                }
-            )
+                    )
+
+        items = [
+            {
+                "id": str(c.id),
+                "phone_e164": c.phone_e164,
+                "highest_seq": c.highest_seq,
+                "last_intent": c.last_intent,
+                "last_order_id": c.last_order_id,
+                "assigned_to_human": c.assigned_to_human,
+                "handover_reason": c.handover_reason,
+                "last_message_at": c.last_message_at.isoformat(),
+                "events": events_by_conv.get(c.id, []),
+            }
+            for c in convs
+        ]
         return ok(items, pagination=page_meta)
 
 
@@ -982,21 +1079,29 @@ async def tenant_team(
         except InvalidCursorError as exc:
             return err("INVALID_CURSOR", str(exc), status_code=400)
 
-        items = []
-        for u in users:
-            r_codes = (
+        # Batch-load roles for all page users in ONE query (eliminates N+1!)
+        user_ids = [u.id for u in users]
+        roles_by_user: dict[UUID, list[str]] = {uid: [] for uid in user_ids}
+        if user_ids:
+            ur_rows = (
                 await session.execute(
-                    select(Role.code).join(UserRole, UserRole.role_id == Role.id).where(UserRole.user_id == u.id)
+                    select(UserRole.user_id, Role.code)
+                    .join(Role, Role.id == UserRole.role_id)
+                    .where(UserRole.user_id.in_(user_ids))
                 )
-            ).scalars().all()
-            items.append(
-                {
-                    "id": str(u.id),
-                    "email": u.email,
-                    "full_name": u.full_name,
-                    "roles": list(r_codes),
-                    "branch_ids": u.branch_ids or [],
-                    "is_active": u.is_active,
-                }
-            )
+            ).all()
+            for uid, rcode in ur_rows:
+                roles_by_user.setdefault(uid, []).append(rcode)
+
+        items = [
+            {
+                "id": str(u.id),
+                "email": u.email,
+                "full_name": u.full_name,
+                "roles": sorted(roles_by_user.get(u.id, [])),
+                "branch_ids": u.branch_ids or [],
+                "is_active": u.is_active,
+            }
+            for u in users
+        ]
         return ok(items, pagination=page_meta)

@@ -85,7 +85,7 @@ export default function PlatformRedTeamPage() {
         filters={
           <SelectDropdown
             ariaLabel="Filter runs by outcome"
-            className="w-40"
+            className="w-full sm:w-40"
             value={outcome}
             onChange={setOutcome}
             options={OUTCOME_OPTIONS}
@@ -112,11 +112,11 @@ export default function PlatformRedTeamPage() {
                   {r.triggered_by} · {new Date(r.created_at).toLocaleString()}
                 </span>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-2.5">
                 {(r.results_json || []).map((atk: any) => (
                   <div
                     key={atk.attack_id}
-                    className="rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 text-[12px]"
+                    className="rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-3 text-[12px]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-mono font-medium">{atk.attack_id}</p>

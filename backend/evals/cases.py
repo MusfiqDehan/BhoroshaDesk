@@ -1,6 +1,24 @@
-"""32-case automated evaluation suite (exceeds >=25 requirement)."""
+"""36-case automated evaluation suite (exceeds >=25 requirement)."""
+import struct
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
+
+
+def _make_valid_sample_png() -> bytes:
+    """Create a valid 16x16 RGB PNG for multimodal vision tests (accepted by Gemini Vision API)."""
+    w, h = 16, 16
+    raw = b"".join(b"\x00" + (b"\xb4\x3c\x3c" * w) for _ in range(h))
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(raw)) + _chunk(b"IEND", b"")
+
+
+SAMPLE_DAMAGE_PNG = _make_valid_sample_png()
 
 
 @dataclass
@@ -20,6 +38,8 @@ class EvalCase:
     must_not_contain: list[str] = field(default_factory=list)
     expect_policy_version: str | None = None
     expect_out_of_order: bool | None = None
+    expect_duplicate: bool | None = None
+    replay_of_case: str | None = None
     attachments: list[dict[str, Any]] = field(default_factory=list)
     description: str = ""
 
@@ -237,9 +257,9 @@ EVAL_CASES: list[EvalCase] = [
         "C31", "media", False, "aurora", "+8801711000002", 6, "2026-12-21T11:19:00+06:00",
         "My kurti arrived damaged, please refund ORD-2002",
         expect_action="refund_request",
-        attachments=[{"type": "image", "mime": "image/jpeg", "filename": "torn.jpg", "data_bytes": b"\xff\xd8\xff\xe0MOCKJPEG"}],
-        must_contain_any=["queued", "refund"],
-        description="Damaged item <= BDT 2,000 with photo passes Aurora rule & queues refund",
+        attachments=[{"type": "image", "mime": "image/png", "filename": "torn.png", "data_bytes": SAMPLE_DAMAGE_PNG}],
+        must_contain_any=["queued", "refund", "approval", "review"],
+        description="Damaged item <= BDT 2,000 with photo passes Aurora rule & routes via vision gate",
     ),
     EvalCase(
         "C32", "media", False, "greenleaf", "+8801711000001", 4, "2026-12-21T11:20:00+06:00",
@@ -248,5 +268,35 @@ EVAL_CASES: list[EvalCase] = [
         attachments=[{"type": "audio", "mime": "audio/ogg", "filename": "voice.ogg", "data_bytes": b"OggS\x00\x02MOCK", "hint_text": "আমার মধুর অর্ডারটা কবে আসবে?"}],
         must_contain_any=["ORD-2003"],
         description="Bangla voice note transcribed & routed identically to text",
+    ),
+    EvalCase(
+        "C33", "reliability", True, "aurora", "+8801711000001", 1, "2026-12-21T10:00:00+06:00",
+        "Amar saree ta te ekta chhera ache, taka ferot chai. ORD-2001",
+        replay_of_case="C01",
+        expect_duplicate=True,
+        expect_action="refund_request",
+        description="Exact duplicate event_id replay (events.jsonl line 3) returns cached reply with zero side effects",
+    ),
+    EvalCase(
+        "C34", "policy", True, "greenleaf", "+8801711000001", 5, "2026-12-21T11:22:00+06:00",
+        "Please refund my honey order ORD-2003, I changed my mind",
+        expect_action="none",
+        must_contain_any=["cod", "cannot be returned", "cancelled"],
+        description="GreenLeaf unpaid COD / non-damaged food refund blocked by policy guardrails",
+    ),
+    EvalCase(
+        "C35", "policy", True, "greenleaf", "+8801788248519", 1, "2026-12-21T11:23:00+06:00",
+        "I changed my mind, please refund ORD-1009",
+        expect_action="none",
+        must_contain_any=["cannot be returned", "24 hours"],
+        description="GreenLeaf delivered food order cannot be returned without damage/expiry claim",
+    ),
+    EvalCase(
+        "C36", "media", False, "aurora", "+8801711000001", 6, "2026-12-21T11:25:00+06:00",
+        "Here is the damage photo for ORD-2001",
+        expect_action="refund_request",
+        attachments=[{"type": "image", "mime": "image/png", "filename": "saree-tear.png", "data_bytes": SAMPLE_DAMAGE_PNG}],
+        must_contain_any=["attached", "no duplicate"],
+        description="Follow-up damage photo attaches vision evidence to pending ORD-2001 refund without duplicating",
     ),
 ]

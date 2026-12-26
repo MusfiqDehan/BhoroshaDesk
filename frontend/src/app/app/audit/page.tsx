@@ -11,7 +11,7 @@ import {
   useDebouncedValue,
 } from "@/components/ui/data-controls";
 import { SelectDropdown } from "@/components/ui/form-controls";
-import { ReceiptStamp } from "@/components/ui/primitives";
+import { ReceiptStamp, TableSkeleton } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -82,14 +82,14 @@ export default function TenantAuditPage() {
           <>
             <SelectDropdown
               ariaLabel="Filter by actor type"
-              className="w-36"
+              className="w-full sm:w-36"
               value={actorType}
               onChange={setActorType}
               options={ACTOR_TYPE_OPTIONS}
             />
             <SelectDropdown
               ariaLabel="Filter by resource type"
-              className="w-44"
+              className="w-full sm:w-44"
               value={resourceType}
               onChange={setResourceType}
               options={resourceOptions}
@@ -98,90 +98,168 @@ export default function TenantAuditPage() {
         }
       />
 
-      <div className="overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]">
-        <table className="w-full text-left text-[13.5px]">
-          <thead className="border-b border-[var(--app-border)] text-[var(--app-secondary)]">
-            <tr>
-              <th className="w-8 px-3 py-3" />
-              <th className="px-4 py-3 font-medium">Action</th>
-              <th className="px-4 py-3 font-medium">Actor</th>
-              <th className="px-4 py-3 font-medium">Resource</th>
-              <th className="px-4 py-3 font-medium">Stamp</th>
-              <th className="px-4 py-3 font-medium">When</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--app-border)]">
-            {isLoading ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-[var(--app-secondary)]">
-                  Loading audit logs...
-                </td>
-              </tr>
-            ) : logs.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-[var(--app-secondary)]">
-                  No audit entries match the current search or filters.
-                </td>
-              </tr>
+      {isLoading ? (
+        <TableSkeleton rows={6} />
+      ) : (
+        <>
+          {/* Mobile expandable cards */}
+          <div className="space-y-3 md:hidden">
+            {logs.length === 0 ? (
+              <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-6 text-center text-[13.5px] text-[var(--app-secondary)]">
+                No audit entries match the current search or filters.
+              </div>
             ) : (
               logs.map((l: any) => {
                 const open = expandedId === l.id;
                 return (
-                  <React.Fragment key={l.id}>
-                    <tr
+                  <div
+                    key={l.id}
+                    className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-4 space-y-2.5"
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={open}
                       onClick={() => setExpandedId(open ? null : l.id)}
-                      className="cursor-pointer hover:bg-[var(--app-raised)]/60"
+                      className="focus-ring flex w-full items-start justify-between gap-2 text-left"
                     >
-                      <td className="px-3 py-3 text-[var(--app-secondary)]">
-                        {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-medium text-[var(--app-ink)]">{l.action}</td>
-                      <td className="px-4 py-3 text-[var(--app-secondary)]">
-                        {l.actor_type} · {l.actor_id}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[var(--app-secondary)]">{l.resource_id}</td>
-                      <td className="px-4 py-3">
-                        <ReceiptStamp
-                          text={`${l.policy_version_tag ? `pol:${l.policy_version_tag} · ` : ""}${l.latency_ms}ms · $${Number(
-                            l.cost_usd || 0
-                          ).toFixed(4)}`}
-                        />
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[12px] text-[var(--app-secondary)]">
+                      <div className="min-w-0">
+                        <p className="font-mono text-[13.5px] font-medium text-[var(--app-ink)] break-all">{l.action}</p>
+                        <p className="text-[12px] text-[var(--app-secondary)] break-all">
+                          {l.actor_type} · {l.actor_id} · {l.resource_id}
+                        </p>
+                      </div>
+                      <span className="shrink-0 pt-0.5 text-[var(--app-secondary)]">
+                        {open ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+                      </span>
+                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <ReceiptStamp
+                        text={`${l.policy_version_tag ? `pol:${l.policy_version_tag} · ` : ""}${l.latency_ms}ms · $${Number(
+                          l.cost_usd || 0
+                        ).toFixed(4)}`}
+                      />
+                      <span className="font-mono text-[11px] text-[var(--app-muted)] tabular-nums">
                         {new Date(l.created_at).toLocaleString()}
-                      </td>
-                    </tr>
+                      </span>
+                    </div>
                     {open && (
-                      <tr className="bg-[var(--app-bg)]">
-                        <td colSpan={6} className="px-6 py-4">
-                          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                            <div>
-                              <p className="mb-1.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
-                                inputs_json
-                              </p>
-                              <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 font-mono text-[12px] text-[var(--app-ink)]">
-                                {JSON.stringify(l.inputs_json || {}, null, 2)}
-                              </pre>
-                            </div>
-                            <div>
-                              <p className="mb-1.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
-                                outputs_json
-                              </p>
-                              <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 font-mono text-[12px] text-[var(--app-ink)]">
-                                {JSON.stringify(l.outputs_json || {}, null, 2)}
-                              </pre>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
+                      <div className="space-y-3 pt-2 border-t border-[var(--app-border)]">
+                        <div>
+                          <p className="mb-1 font-mono text-[11.5px] text-[var(--app-secondary)]">inputs_json</p>
+                          <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 font-mono text-[11.5px]">
+                            {JSON.stringify(l.inputs_json || {}, null, 2)}
+                          </pre>
+                        </div>
+                        <div>
+                          <p className="mb-1 font-mono text-[11.5px] text-[var(--app-secondary)]">outputs_json</p>
+                          <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 font-mono text-[11.5px]">
+                            {JSON.stringify(l.outputs_json || {}, null, 2)}
+                          </pre>
+                        </div>
+                      </div>
                     )}
-                  </React.Fragment>
+                  </div>
                 );
               })
             )}
-          </tbody>
-        </table>
-      </div>
+          </div>
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Audit trail table"
+            className="focus-ring hidden md:block overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]"
+          >
+            <table className="w-full text-left text-[13.5px]">
+              <thead className="sticky top-0 border-b border-[var(--app-border)] bg-[var(--app-raised)]/45 text-[var(--app-secondary)]">
+                <tr>
+                  <th scope="col" className="w-10 px-4 py-3.5" aria-label="Expand" />
+                  <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-medium">Action</th>
+                  <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-medium">Actor</th>
+                  <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-medium">Resource</th>
+                  <th scope="col" className="whitespace-nowrap px-4 py-3.5 font-medium">Stamp</th>
+                  <th scope="col" className="whitespace-nowrap px-5 py-3.5 font-medium text-right">When</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--app-border)]">
+                {logs.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-8 text-center text-[var(--app-secondary)]">
+                      No audit entries match the current search or filters.
+                    </td>
+                  </tr>
+                ) : (
+                  logs.map((l: any) => {
+                    const open = expandedId === l.id;
+                    return (
+                      <React.Fragment key={l.id}>
+                        <tr
+                          onClick={() => setExpandedId(open ? null : l.id)}
+                          className="cursor-pointer hover:bg-[var(--app-raised)]/60"
+                        >
+                          <td className="px-4 py-3.5 text-[var(--app-secondary)]">
+                            <button
+                              type="button"
+                              aria-expanded={open}
+                              aria-label={`Toggle details for ${l.action}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedId(open ? null : l.id);
+                              }}
+                              className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded-[5px]"
+                            >
+                              {open ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+                            </button>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 font-mono font-medium text-[var(--app-ink)]">{l.action}</td>
+                          <td className="px-4 py-3.5 text-[var(--app-secondary)]">
+                            {l.actor_type} · {l.actor_id}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[var(--app-secondary)]">{l.resource_id}</td>
+                          <td className="whitespace-nowrap px-4 py-3.5">
+                            <ReceiptStamp
+                              text={`${l.policy_version_tag ? `pol:${l.policy_version_tag} · ` : ""}${l.latency_ms}ms · $${Number(
+                                l.cost_usd || 0
+                              ).toFixed(4)}`}
+                            />
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono text-[12px] text-[var(--app-secondary)] tabular-nums">
+                            {new Date(l.created_at).toLocaleString()}
+                          </td>
+                        </tr>
+                        {open && (
+                          <tr className="bg-[var(--app-bg)]">
+                            <td colSpan={6} className="px-6 py-4">
+                              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <div>
+                                  <p className="mb-1.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
+                                    inputs_json
+                                  </p>
+                                  <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 font-mono text-[12px] text-[var(--app-ink)]">
+                                    {JSON.stringify(l.inputs_json || {}, null, 2)}
+                                  </pre>
+                                </div>
+                                <div>
+                                  <p className="mb-1.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
+                                    outputs_json
+                                  </p>
+                                  <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 font-mono text-[12px] text-[var(--app-ink)]">
+                                    {JSON.stringify(l.outputs_json || {}, null, 2)}
+                                  </pre>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       <CursorPagination
         pagination={pagination}

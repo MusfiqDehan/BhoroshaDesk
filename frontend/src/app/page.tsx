@@ -100,28 +100,28 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[var(--paper-bg)] text-[var(--paper-ink)]">
       {/* Quiet top navigation */}
-      <header className="border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/95">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6">
-          <Link href="/" className="flex items-center gap-2 text-[17px] font-semibold tracking-[-0.015em]">
+      <header className="sticky top-0 z-20 border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/95 backdrop-blur-sm safe-top">
+        <div className="mx-auto flex min-h-16 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2 text-[16px] sm:text-[17px] font-semibold tracking-[-0.015em] shrink-0">
             <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
             <span>BhoroshaDesk</span>
           </Link>
-          <nav className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[var(--paper-ink)]/85">
+          <nav aria-label="Landing sections" className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[var(--paper-ink)]/85">
             <a href="#features" className="hover:text-[var(--paper-ink)] transition-colors">Features</a>
             <a href="#architecture" className="hover:text-[var(--paper-ink)] transition-colors">Safety</a>
             <a href="#pricing" className="hover:text-[var(--paper-ink)] transition-colors">Pricing</a>
           </nav>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <ThemeToggle surface="paper" />
             <Link
               href="/login"
-              className="text-[14px] font-medium text-[var(--paper-ink)]/85 hover:text-[var(--paper-ink)] transition-colors"
+              className="hidden sm:inline-flex text-[14px] font-medium text-[var(--paper-ink)]/85 hover:text-[var(--paper-ink)] transition-colors"
             >
               Sign in
             </Link>
             <Link
               href="/login"
-              className="inline-flex h-9 items-center rounded-[8px] bg-[var(--primary-btn-bg)] px-4 text-[14px] font-medium text-[var(--primary-btn-ink)] transition-colors hover:bg-[var(--primary-btn-hover)]"
+              className="inline-flex h-9 items-center rounded-[8px] bg-[var(--primary-btn-bg)] px-3.5 sm:px-4 text-[13.5px] sm:text-[14px] font-medium text-[var(--primary-btn-ink)] transition-colors hover:bg-[var(--primary-btn-hover)] whitespace-nowrap"
             >
               Open demo
             </Link>
@@ -130,13 +130,13 @@ export default function LandingPage() {
       </header>
 
       {/* Split Editorial Hero with live coded Aurora ORD-2001 moment */}
-      <section className="mx-auto max-w-[1200px] px-6 py-20 lg:py-24">
-        <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+      <section className="mx-auto max-w-[1200px] px-4 sm:px-6 py-12 sm:py-16 lg:py-24">
+        <div className="grid grid-cols-1 items-center gap-10 lg:gap-12 lg:grid-cols-12">
           <div className="lg:col-span-6 enter-quiet">
             <p className="font-mono text-[13px] font-medium text-[var(--accent-text)]">
               Aurora · ByteKart · GreenLeaf
             </p>
-            <h1 className="mt-4 text-[40px] font-medium leading-[1.06] tracking-[-0.03em] text-[var(--paper-ink)] sm:text-[56px]">
+            <h1 className="mt-4 text-[34px] font-medium leading-[1.08] tracking-[-0.03em] text-[var(--paper-ink)] sm:text-[52px] lg:text-[56px]">
               Order support that never leaks or double-refunds
             </h1>
             <p className="mt-6 max-w-[34rem] text-[18px] leading-[1.55] text-[var(--paper-secondary)]">
@@ -186,7 +186,7 @@ export default function LandingPage() {
                 </p>
               </div>
 
-              <div className="mt-4 grid grid-cols-3 gap-4 border-b border-[var(--paper-border)] pb-4">
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4 border-b border-[var(--paper-border)] pb-4">
                 <div>
                   <p className="text-[12px] text-[var(--paper-muted)]">Refund amount</p>
                   <p className="mt-1 font-mono text-[18px] font-medium tabular-nums">BDT 6,800</p>
@@ -219,8 +219,8 @@ export default function LandingPage() {
       </section>
 
       {/* Capabilities */}
-      <section id="features" className="border-t border-[var(--paper-border)] bg-[var(--paper-card)]">
-        <div className="mx-auto max-w-[1200px] px-6 py-20">
+      <section id="features" className="defer-section border-t border-[var(--paper-border)] bg-[var(--paper-card)]">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-16 sm:py-20">
           <div className="max-w-[36rem]">
             <h2 className="text-[32px] font-medium leading-[1.15] tracking-[-0.02em]">
               Engineered for failure conditions, not demo days
@@ -248,8 +248,8 @@ export default function LandingPage() {
       </section>
 
       {/* Architecture / Proof Strip */}
-      <section id="architecture" className="border-t border-[var(--paper-border)]">
-        <div className="mx-auto max-w-[1200px] px-6 py-20">
+      <section id="architecture" className="defer-section border-t border-[var(--paper-border)]">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-16 sm:py-20">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
             <div className="lg:col-span-5">
               <h2 className="text-[32px] font-medium leading-[1.15] tracking-[-0.02em]">
@@ -279,8 +279,8 @@ export default function LandingPage() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="border-t border-[var(--paper-border)] bg-[var(--paper-card)]">
-        <div className="mx-auto max-w-[1200px] px-6 py-20">
+      <section id="pricing" className="defer-section border-t border-[var(--paper-border)] bg-[var(--paper-card)]">
+        <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-16 sm:py-20">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="text-[32px] font-medium leading-[1.15] tracking-[-0.02em]">

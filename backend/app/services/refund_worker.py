@@ -119,6 +119,8 @@ async def _mark_completed(job_data: dict, refund_id: str, reconciled: bool) -> N
                 action="refund.reconciled" if reconciled else "refund.completed",
                 resource_type="refund_request",
                 resource_id=str(job_data["refund_request_id"]),
+                policy_version_id=req.policy_version_id if req else None,
+                policy_version_tag=req.policy_version_tag if req else "",
                 inputs_json={
                     "order_id": job_data["order_id"],
                     "amount_bdt": job_data["amount_bdt"],
@@ -130,7 +132,7 @@ async def _mark_completed(job_data: dict, refund_id: str, reconciled: bool) -> N
         )
 
 
-async def _schedule_retry(job_data: dict, error_msg: str) -> None:
+async def _schedule_retry(job_data: dict, error_msg: str, *, terminal: bool = False) -> None:
     now = datetime.now(UTC)
     async with platform_session() as session:
         job = await session.get(RefundJob, job_data["id"])
@@ -140,7 +142,7 @@ async def _schedule_retry(job_data: dict, error_msg: str) -> None:
         job.last_error = error_msg[:500]
         job.lease_until = None
 
-        if job.attempt >= job.max_attempts:
+        if terminal or job.attempt >= job.max_attempts:
             job.state = "failed_manual_review"
             if req:
                 req.status = "failed_manual_review"
@@ -150,10 +152,28 @@ async def _schedule_retry(job_data: dict, error_msg: str) -> None:
                     tenant_id=job_data["tenant_id"],
                     severity="critical",
                     alert_type="payment_failure",
-                    title=f"Refund exhausted retries: {job_data['order_id']}",
-                    message=f"Moved to manual review after {job.attempt} attempts. Last error: {error_msg}",
+                    title=f"Refund requires manual review: {job_data['order_id']}",
+                    message=(
+                        f"Permanent provider error ({error_msg})"
+                        if terminal
+                        else f"Moved to manual review after {job.attempt} attempts. Last error: {error_msg}"
+                    ),
                     metric_value=float(job.attempt),
                     threshold_value=float(job.max_attempts),
+                )
+            )
+            session.add(
+                AuditLog(
+                    tenant_id=job_data["tenant_id"],
+                    actor_type="worker",
+                    actor_id=WORKER_ID,
+                    action="refund.failed_manual_review",
+                    resource_type="refund_request",
+                    resource_id=str(job_data["refund_request_id"]),
+                    policy_version_id=req.policy_version_id if req else None,
+                    policy_version_tag=req.policy_version_tag if req else "",
+                    inputs_json={"order_id": job_data["order_id"], "attempt": job.attempt},
+                    outputs_json={"error": error_msg[:300], "terminal": terminal},
                 )
             )
         else:
@@ -203,6 +223,10 @@ async def process_one_job(client: httpx.AsyncClient) -> bool:
 
         if resp.status_code in (429, 500, 502, 503, 504):
             await _schedule_retry(job_data, f"provider_http_{resp.status_code}:{resp.text}")
+            return True
+
+        if 400 <= resp.status_code < 500:
+            await _schedule_retry(job_data, f"provider_client_http_{resp.status_code}:{resp.text}", terminal=True)
             return True
 
         await _schedule_retry(job_data, f"unexpected_http_{resp.status_code}:{resp.text}")

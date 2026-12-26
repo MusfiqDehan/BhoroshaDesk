@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from fastapi import APIRouter, File, Form, Header, Request, UploadFile
+from fastapi import APIRouter, File, Form, Header, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -140,7 +140,8 @@ async def v1_webhook_multipart(
 
 
 @router.get("/api/v1/public/plans")
-async def public_plans() -> dict[str, Any]:
+async def public_plans(response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600"
     return {
         "success": True,
         "data": [

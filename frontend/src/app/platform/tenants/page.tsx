@@ -102,8 +102,8 @@ export default function PlatformTenantsPage() {
 
   return (
     <AppShell mode="platform" title="Brands & security" subtitle="Subdomains, refund limits & webhook HMAC controls">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]">
+        <div className="min-w-0">
           <TableToolbar
             searchValue={search}
             onSearchChange={setSearch}
@@ -118,14 +118,14 @@ export default function PlatformTenantsPage() {
               <>
                 <SelectDropdown
                   ariaLabel="Filter brands by status"
-                  className="w-36"
+                  className="w-full sm:w-36"
                   value={status}
                   onChange={setStatus}
                   options={STATUS_OPTIONS}
                 />
                 <SelectDropdown
                   ariaLabel="Filter brands by HMAC"
-                  className="w-36"
+                  className="w-full sm:w-36"
                   value={hmac}
                   onChange={setHmac}
                   options={HMAC_OPTIONS}
@@ -147,16 +147,16 @@ export default function PlatformTenantsPage() {
                 return (
                   <div key={t.id} className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-3">
                           <h3 className="text-[16px] font-medium">{t.name}</h3>
                           <StatusDot tone={t.status === "active" ? "positive" : "warning"} label={t.status} />
                         </div>
-                        <p className="mt-1 font-mono text-[12px] text-[var(--app-muted)]">
+                        <p className="mt-1 break-words font-mono text-[12px] text-[var(--app-muted)]">
                           slug:{t.slug} · {t.subdomain} · {t.branch_count} branches · plan:{t.plan_code}
                         </p>
                       </div>
-                      <div className="text-right">
+                      <div className="shrink-0 text-right">
                         <p className="text-[12px] text-[var(--app-muted)]">Auto-refund limit</p>
                         <p className="font-mono text-[16px] font-medium tabular-nums">
                           {formatBDT(t.auto_refund_limit_bdt)}
@@ -265,30 +265,39 @@ export default function PlatformTenantsPage() {
             e.preventDefault();
             createMut.mutate();
           }}
-          className="lg:col-span-4 h-fit rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4"
+          className="h-fit xl:sticky xl:top-20 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4"
         >
           <h2 className="text-[15px] font-medium">Provision new brand</h2>
-          <input
-            required
-            pattern="^[a-z0-9-]+$"
-            placeholder="slug (e.g. zenith)"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value.toLowerCase())}
-            className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 font-mono text-[13px]"
-          />
-          <input
-            required
-            placeholder="Brand name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
-          />
-          <SelectDropdown
-            ariaLabel="Brand category"
-            value={category}
-            onChange={setCategory}
-            options={CATEGORY_OPTIONS}
-          />
+          <div>
+            <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Slug</label>
+            <input
+              required
+              pattern="^[a-z0-9-]+$"
+              placeholder="e.g. zenith"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value.toLowerCase())}
+              className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 font-mono text-[13px]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Brand name</label>
+            <input
+              required
+              placeholder="Zenith Living"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[12px] text-[var(--app-muted)]">Category</label>
+            <SelectDropdown
+              ariaLabel="Brand category"
+              value={category}
+              onChange={setCategory}
+              options={CATEGORY_OPTIONS}
+            />
+          </div>
           <button
             type="submit"
             disabled={createMut.isPending}
