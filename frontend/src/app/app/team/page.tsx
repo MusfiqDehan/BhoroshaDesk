@@ -82,36 +82,41 @@ export default function TeamPage() {
         }
       />
 
-      <div className="overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]">
-        <table className="w-full text-left text-[13px]">
-          <thead className="border-b border-[var(--app-border)] text-[var(--app-muted)]">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Brand team table"
+        className="focus-ring overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]"
+      >
+        <table className="w-full text-left text-[13.5px]">
+          <thead className="border-b border-[var(--app-border)] bg-[var(--app-raised)]/35 text-[var(--app-secondary)]">
             <tr>
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium">Email</th>
-              <th className="px-4 py-3 font-medium">Roles</th>
-              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Name</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Email</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Roles</th>
+              <th className="whitespace-nowrap px-5 py-3.5 font-medium">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--app-border)]">
             {isLoading ? (
               <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={4} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   Loading team members...
                 </td>
               </tr>
             ) : members.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-[var(--app-secondary)]">
+                <td colSpan={4} className="px-5 py-8 text-center text-[var(--app-secondary)]">
                   No team members match the current search or filters.
                 </td>
               </tr>
             ) : (
               members.map((m: any) => (
-                <tr key={m.id}>
-                  <td className="px-4 py-3 font-medium">{m.full_name}</td>
-                  <td className="px-4 py-3 font-mono text-[var(--app-secondary)]">{m.email}</td>
-                  <td className="px-4 py-3 font-mono text-[var(--app-secondary)]">{(m.roles || []).join(", ")}</td>
-                  <td className="px-4 py-3">
+                <tr key={m.id} className="hover:bg-[var(--app-raised)]/50">
+                  <td className="whitespace-nowrap px-5 py-3.5 font-medium">{m.full_name}</td>
+                  <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[var(--app-secondary)]">{m.email}</td>
+                  <td className="px-5 py-3.5 font-mono text-[var(--app-secondary)]">{(m.roles || []).join(", ")}</td>
+                  <td className="whitespace-nowrap px-5 py-3.5">
                     <StatusDot tone={m.is_active ? "positive" : "negative"} label={m.is_active ? "Active" : "Disabled"} />
                   </td>
                 </tr>
