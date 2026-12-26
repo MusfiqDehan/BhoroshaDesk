@@ -59,7 +59,8 @@ export default function ApprovalsPage() {
       return apiFetch<ApiEnvelope<any[]>>(`/api/v1/tenants/current/refunds?${params.toString()}`);
     },
     enabled: !auth.loading && Boolean(auth.user),
-    refetchInterval: 8_000,
+    refetchInterval: 12_000,
+    refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   });
 
@@ -110,14 +111,14 @@ export default function ApprovalsPage() {
           <>
             <SelectDropdown
               ariaLabel="Filter by refund status"
-              className="w-48"
+              className="w-full sm:w-48"
               value={status}
               onChange={setStatus}
               options={STATUS_OPTIONS}
             />
             <SelectDropdown
               ariaLabel="Filter by approval gate"
-              className="w-40"
+              className="w-full sm:w-40"
               value={gate}
               onChange={setGate}
               options={APPROVAL_OPTIONS}
