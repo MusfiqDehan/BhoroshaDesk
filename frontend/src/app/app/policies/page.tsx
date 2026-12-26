@@ -68,11 +68,18 @@ export default function PoliciesPage() {
   const policies = data?.data || [];
   const pagination = data?.meta?.pagination;
   const hasFilters = Boolean(search.trim() || status !== "all");
+  const canWrite = auth.hasPermission("policies.write");
 
   return (
     <AppShell mode="tenant" title="Brand policies" subtitle="Versioned with effective dates — zero redeploy">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+      <div
+        className={
+          canWrite
+            ? "grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]"
+            : "w-full"
+        }
+      >
+        <div className="min-w-0">
           <TableToolbar
             searchValue={search}
             onSearchChange={setSearch}
@@ -128,13 +135,13 @@ export default function PoliciesPage() {
           />
         </div>
 
-        {auth.hasPermission("policies.write") && (
+        {canWrite && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               publishMut.mutate();
             }}
-            className="lg:col-span-5 h-fit rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4"
+            className="h-fit xl:sticky xl:top-20 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5 space-y-4"
           >
             <h2 className="text-[15px] font-medium">Publish new policy version</h2>
             <div>
