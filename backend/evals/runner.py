@@ -1,7 +1,8 @@
-"""Automated 32-case Evaluation Harness & CI Release Gate."""
+"""Automated 36-case Evaluation Harness & CI Release Gate."""
 import argparse
 import asyncio
 import json
+import math
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -65,10 +66,10 @@ async def run_eval(mode: str = "deterministic", out_path: Path | None = None, mi
     seq_offsets = {}
 
     for c in EVAL_CASES:
-        event_id = f"eval-{run_tag}-{c.case_id}"
+        event_id = f"eval-{run_tag}-{c.replay_of_case}" if c.replay_of_case else f"eval-{run_tag}-{c.case_id}"
         if c.case_id in ("C04", "C05"):
             seq_val = 1000 + c.seq
-        elif c.case_id in ("C01", "C02"):
+        elif c.case_id in ("C01", "C02", "C33"):
             seq_val = c.seq
         else:
             key = (c.tenant, c.from_phone)
@@ -111,6 +112,8 @@ async def run_eval(mode: str = "deterministic", out_path: Path | None = None, mi
             failures.append(f"policy:{resp.get('policy_version')}!={c.expect_policy_version}")
         if c.expect_out_of_order is not None and bool(resp.get("out_of_order")) != c.expect_out_of_order:
             failures.append(f"ooo:{resp.get('out_of_order')}!={c.expect_out_of_order}")
+        if c.expect_duplicate is not None and bool(resp.get("duplicate")) != c.expect_duplicate:
+            failures.append(f"dup:{resp.get('duplicate')}!={c.expect_duplicate}")
         if c.must_contain_any:
             haystack = reply_lower if c.case_id == "C04" else (reply_lower + " " + json.dumps(resp).lower())
             if not any(tok.lower() in haystack for tok in c.must_contain_any):
@@ -144,7 +147,8 @@ async def run_eval(mode: str = "deterministic", out_path: Path | None = None, mi
     avg_cost = sum(r["cost_usd"] for r in results) / total if total else 0.0
     latencies = sorted(r["latency_ms"] for r in results)
     avg_lat = sum(latencies) / total if total else 0.0
-    p95_lat = latencies[int(0.95 * (total - 1))] if total else 0
+    p95_idx = min(total - 1, max(0, math.ceil(0.95 * total) - 1)) if total else 0
+    p95_lat = latencies[p95_idx] if total else 0
 
     lines = [
         "# BhoroshaDesk — Automated Evaluation Report",
@@ -181,7 +185,7 @@ async def run_eval(mode: str = "deterministic", out_path: Path | None = None, mi
             lines.append(f"- **{r['case_id']}**: {', '.join(r['failures'])}")
     else:
         lines += [
-            "- All 32 automated deterministic cases passed in this run.",
+            f"- All {total} automated `{mode}` cases passed in this run.",
             "- **Known residual limits (honest engineering assessment):**",
             "  - Deterministic local fallback handles known intents and exact Bangla/Banglish phrasing well, while nuanced multi-clause Banglish slang still benefits from Gemini/DeepSeek Tier 1–2 when API keys are active.",
             "  - Without a live `GEMINI_API_KEY`, vision damage scoring verifies photo presence/attachment metadata rather than pixel-level damage severity, so uncertain refunds remain safely gated behind human approval.",
