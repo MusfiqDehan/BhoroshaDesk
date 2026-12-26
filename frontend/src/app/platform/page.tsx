@@ -64,7 +64,7 @@ export default function PlatformOverviewPage() {
         <p className="text-[14px] text-[var(--negative)]">{(error as Error).message}</p>
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Active brands"
               value={String(t?.brands ?? 0)}
@@ -126,51 +126,54 @@ export default function PlatformOverviewPage() {
               }
             />
 
-            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-[13px]">
-                  <thead className="border-b border-[var(--app-border)] text-[var(--app-muted)]">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Brands overview table"
+              className="focus-ring overflow-x-auto rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)]"
+            >
+              <table className="w-full text-left text-[13.5px]">
+                <thead className="border-b border-[var(--app-border)] bg-[var(--app-raised)]/35 text-[var(--app-secondary)]">
+                  <tr>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium">Brand</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium">Subdomain</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium">Status</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Branches</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Messages</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Avg cost</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Refund limit</th>
+                    <th className="whitespace-nowrap px-5 py-3.5 font-medium text-right">Webhook HMAC</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--app-border)]">
+                  {brands.length === 0 ? (
                     <tr>
-                      <th className="px-5 py-3 font-medium">Brand</th>
-                      <th className="px-5 py-3 font-medium">Subdomain</th>
-                      <th className="px-5 py-3 font-medium">Status</th>
-                      <th className="px-5 py-3 font-medium text-right">Branches</th>
-                      <th className="px-5 py-3 font-medium text-right">Messages</th>
-                      <th className="px-5 py-3 font-medium text-right">Avg cost</th>
-                      <th className="px-5 py-3 font-medium text-right">Refund limit</th>
-                      <th className="px-5 py-3 font-medium">Webhook HMAC</th>
+                      <td colSpan={8} className="px-5 py-8 text-center text-[var(--app-secondary)]">
+                        No brands match the current search or filters.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--app-border)]">
-                    {brands.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="px-5 py-6 text-center text-[var(--app-secondary)]">
-                          No brands match the current search or filters.
+                  ) : (
+                    brands.map((b: any) => (
+                      <tr key={b.id} className="hover:bg-[var(--app-raised)]/50">
+                        <td className="whitespace-nowrap px-5 py-3.5 font-medium">{b.name}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[12px] text-[var(--app-muted)]">{b.subdomain}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5">
+                          <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={b.status} />
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono tabular-nums">{b.branches}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono tabular-nums">{b.messages}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono tabular-nums">{formatUSD(b.avg_cost_usd)}</td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono tabular-nums">
+                          {formatBDT(b.auto_refund_limit_bdt)}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3.5 text-right font-mono text-[12px] text-[var(--app-secondary)]">
+                          {b.webhook_hmac_required ? "Enforced" : "Open (demo)"}
                         </td>
                       </tr>
-                    ) : (
-                      brands.map((b: any) => (
-                        <tr key={b.id} className="hover:bg-[var(--app-raised)]/50">
-                          <td className="px-5 py-3 font-medium">{b.name}</td>
-                          <td className="px-5 py-3 font-mono text-[12px] text-[var(--app-muted)]">{b.subdomain}</td>
-                          <td className="px-5 py-3">
-                            <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={b.status} />
-                          </td>
-                          <td className="px-5 py-3 text-right font-mono tabular-nums">{b.branches}</td>
-                          <td className="px-5 py-3 text-right font-mono tabular-nums">{b.messages}</td>
-                          <td className="px-5 py-3 text-right font-mono tabular-nums">{formatUSD(b.avg_cost_usd)}</td>
-                          <td className="px-5 py-3 text-right font-mono tabular-nums">
-                            {formatBDT(b.auto_refund_limit_bdt)}
-                          </td>
-                          <td className="px-5 py-3 font-mono text-[12px] text-[var(--app-secondary)]">
-                            {b.webhook_hmac_required ? "Enforced" : "Open (demo)"}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
 
             <CursorPagination
