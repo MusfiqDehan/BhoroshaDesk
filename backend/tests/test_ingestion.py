@@ -21,6 +21,8 @@ def test_orders_csv_cleaning_exact_counts():
     assert s["duplicates_removed"] == 1
     assert s["unique_orders_loaded"] == 184
     assert s["loaded_needs_review"] == 2
+    assert s["suspected_near_duplicates"] == 1
+    assert ["ORD-1014", "ORD-1015"] in s["suspected_near_duplicate_groups"]
     assert s["unique_customers_e164"] == 43
     assert s["includes_ORD_2001_collision"] is True
     assert s["cross_brand_order_id_collisions"] >= 60
