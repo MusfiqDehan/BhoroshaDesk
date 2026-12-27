@@ -12,6 +12,7 @@ import {
   Split,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/primitives";
+import { BrandLogo } from "@/components/brand-logo";
 
 const CAPABILITIES = [
   {
@@ -54,9 +55,8 @@ export default function LandingPage() {
       {/* Quiet top navigation */}
       <header className="sticky top-0 z-20 border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/95 backdrop-blur-sm safe-top">
         <div className="mx-auto flex min-h-16 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2 text-[16px] sm:text-[17px] font-semibold tracking-[-0.015em] shrink-0">
-            <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent)]" />
-            <span>BhoroshaDesk</span>
+          <Link href="/" className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.015em] shrink-0">
+            <BrandLogo size={26} />
           </Link>
           <nav aria-label="Landing sections" className="hidden md:flex items-center gap-8 text-[14px] font-medium text-[var(--paper-ink)]/85">
             <a href="#features" className="hover:text-[var(--paper-ink)] transition-colors">Features</a>
@@ -231,7 +231,10 @@ export default function LandingPage() {
 
       <footer className="border-t border-[var(--paper-border)] py-8">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-6 text-[13px] text-[var(--paper-muted)]">
-          <span>BhoroshaDesk · Multi-brand support & refund operations</span>
+          <div className="flex items-center gap-2">
+            <BrandLogo size={18} showWordmark={false} />
+            <span>BhoroshaDesk · Multi-brand support & refund operations</span>
+          </div>
           <span className="font-mono text-[12px]">bhoroshadesk.musfiqdehan.com</span>
         </div>
       </footer>
