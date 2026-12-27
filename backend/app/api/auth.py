@@ -7,12 +7,19 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import AuthContext, get_current_auth, invalidate_auth_cache, serialize_auth_me
+from app.api.deps import (
+    AuthContext,
+    extract_request_subdomain_slug,
+    get_current_auth,
+    get_tenant_by_slug_exact,
+    invalidate_auth_cache,
+    serialize_auth_me,
+)
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.responses import err, ok
 from app.core.security import create_token, decode_token, hash_token, verify_password
-from app.models import RefreshToken, User
+from app.models import RefreshToken, Tenant, User
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -107,16 +114,75 @@ def _client_meta(request: Request) -> tuple[str, str]:
     return ua, ip
 
 
+@router.get("/tenant-context")
+async def tenant_context(request: Request):
+    """Return public brand metadata when accessed via a brand sub-subdomain."""
+    sub = extract_request_subdomain_slug(request)
+    if not sub:
+        return ok(
+            {
+                "is_brand_subdomain": False,
+                "requested_slug": None,
+                "exists": False,
+                "tenant": None,
+            }
+        )
+    tenant = await get_tenant_by_slug_exact(sub)
+    if not tenant:
+        return ok(
+            {
+                "is_brand_subdomain": True,
+                "requested_slug": sub,
+                "exists": False,
+                "tenant": None,
+            }
+        )
+    return ok(
+        {
+            "is_brand_subdomain": True,
+            "requested_slug": sub,
+            "exists": True,
+            "tenant": {
+                "slug": tenant.slug,
+                "name": tenant.name,
+                "subdomain": tenant.subdomain,
+                "status": tenant.status,
+            },
+        }
+    )
+
+
 @router.post("/login")
 async def login(body: LoginIn, request: Request):
     ua, ip = _client_meta(request)
+    subdomain_slug = extract_request_subdomain_slug(request)
+
     async with AsyncSessionLocal() as session:
         async with session.begin():
+            sub_tenant: Tenant | None = None
+            if subdomain_slug:
+                sub_tenant = (
+                    await session.execute(select(Tenant).where(Tenant.slug == subdomain_slug))
+                ).scalar_one_or_none()
+                if not sub_tenant:
+                    return err(
+                        "BRAND_NOT_FOUND",
+                        f"Unknown brand workspace '{subdomain_slug}'",
+                        status_code=404,
+                    )
+
             user = (
                 await session.execute(select(User).where(User.email == body.email.lower().strip()))
             ).scalar_one_or_none()
             if not user or not user.is_active or not verify_password(body.password, user.password_hash):
                 return err("INVALID_CREDENTIALS", "Incorrect email or password", status_code=401)
+
+            if sub_tenant is not None and (user.is_platform_user or user.tenant_id != sub_tenant.id):
+                return err(
+                    "BRAND_SUBDOMAIN_MISMATCH",
+                    f"This portal is restricted to {sub_tenant.name} users. Please sign in on your own workspace domain.",
+                    status_code=403,
+                )
 
             user.last_login_at = datetime.now(UTC)
             access_token, refresh_token, _row = await _issue_token_pair(
@@ -169,6 +235,7 @@ async def refresh(request: Request, body: RefreshIn | None = Body(default=None))
         return res
 
     ua, ip = _client_meta(request)
+    subdomain_slug = extract_request_subdomain_slug(request)
     token_digest = hash_token(raw_token)
     now = datetime.now(UTC)
 
@@ -178,44 +245,63 @@ async def refresh(request: Request, body: RefreshIn | None = Body(default=None))
 
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            row = (
-                await session.execute(
-                    select(RefreshToken).where(RefreshToken.token_hash == token_digest).with_for_update()
-                )
-            ).scalar_one_or_none()
-
-            if not row or row.user_id != user_id:
-                error_resp = err("INVALID_REFRESH", "Invalid refresh token", status_code=401)
-            elif row.revoked_at is not None:
-                # Replay/reuse detection: revoke entire token family immediately
-                await session.execute(
-                    update(RefreshToken)
-                    .where(RefreshToken.family_id == row.family_id, RefreshToken.revoked_at.is_(None))
-                    .values(revoked_at=now)
-                )
-                error_resp = err(
-                    "REFRESH_REUSED",
-                    "Refresh token reuse detected. Session revoked.",
-                    status_code=401,
-                )
-            elif row.expires_at <= now:
-                row.revoked_at = now
-                error_resp = err("INVALID_REFRESH", "Refresh token expired", status_code=401)
-            else:
-                user = await session.get(User, user_id)
-                if not user or not user.is_active:
-                    row.revoked_at = now
-                    error_resp = err("USER_INACTIVE", "User inactive or not found", status_code=401)
-                else:
-                    access_token, new_refresh_token, new_row = await _issue_token_pair(
-                        session,
-                        user,
-                        family_id=row.family_id,
-                        user_agent=ua or row.user_agent,
-                        ip_address=ip or row.ip_address,
+            sub_tenant: Tenant | None = None
+            if subdomain_slug:
+                sub_tenant = (
+                    await session.execute(select(Tenant).where(Tenant.slug == subdomain_slug))
+                ).scalar_one_or_none()
+                if not sub_tenant:
+                    error_resp = err(
+                        "BRAND_NOT_FOUND",
+                        f"Unknown brand workspace '{subdomain_slug}'",
+                        status_code=404,
                     )
+
+            if error_resp is None:
+                row = (
+                    await session.execute(
+                        select(RefreshToken).where(RefreshToken.token_hash == token_digest).with_for_update()
+                    )
+                ).scalar_one_or_none()
+
+                if not row or row.user_id != user_id:
+                    error_resp = err("INVALID_REFRESH", "Invalid refresh token", status_code=401)
+                elif row.revoked_at is not None:
+                    # Replay/reuse detection: revoke entire token family immediately
+                    await session.execute(
+                        update(RefreshToken)
+                        .where(RefreshToken.family_id == row.family_id, RefreshToken.revoked_at.is_(None))
+                        .values(revoked_at=now)
+                    )
+                    error_resp = err(
+                        "REFRESH_REUSED",
+                        "Refresh token reuse detected. Session revoked.",
+                        status_code=401,
+                    )
+                elif row.expires_at <= now:
                     row.revoked_at = now
-                    row.replaced_by_id = new_row.id
+                    error_resp = err("INVALID_REFRESH", "Refresh token expired", status_code=401)
+                else:
+                    user = await session.get(User, user_id)
+                    if not user or not user.is_active:
+                        row.revoked_at = now
+                        error_resp = err("USER_INACTIVE", "User inactive or not found", status_code=401)
+                    elif sub_tenant is not None and (user.is_platform_user or user.tenant_id != sub_tenant.id):
+                        error_resp = err(
+                            "BRAND_SUBDOMAIN_MISMATCH",
+                            f"This portal is restricted to {sub_tenant.name} users.",
+                            status_code=403,
+                        )
+                    else:
+                        access_token, new_refresh_token, new_row = await _issue_token_pair(
+                            session,
+                            user,
+                            family_id=row.family_id,
+                            user_agent=ua or row.user_agent,
+                            ip_address=ip or row.ip_address,
+                        )
+                        row.revoked_at = now
+                        row.replaced_by_id = new_row.id
 
     if error_resp is not None:
         _clear_auth_cookies(error_resp)
