@@ -14,6 +14,7 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, StatusDot } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatAction, formatHandoverReason, formatIntent, formatStatus } from "@/lib/labels";
 
 export default function ConversationsPage() {
   const auth = useAuth();
@@ -119,11 +120,17 @@ export default function ConversationsPage() {
                       label={c.assigned_to_human ? "Needs human" : "Resolved"}
                     />
                   </div>
-                  <p className="mt-1 truncate font-mono text-[12px] text-[var(--app-secondary)]">
-                    seq:{c.highest_seq} · {c.last_order_id || "no order"} · {c.last_intent || "general"}
+                  <p className="mt-1 truncate text-[12px] text-[var(--app-secondary)]">
+                    <span className="font-mono">Msg #{c.highest_seq}</span>
+                    {" · "}
+                    <span className="font-mono">{c.last_order_id || "No order"}</span>
+                    {" · "}
+                    {formatIntent(c.last_intent)}
                   </p>
                   {c.handover_reason && (
-                    <p className="mt-1 break-words text-[12px] text-[var(--warning)]">{c.handover_reason}</p>
+                    <p className="mt-1 break-words text-[12px] text-[var(--warning)]">
+                      {formatHandoverReason(c.handover_reason)}
+                    </p>
                   )}
                 </button>
               );
@@ -137,7 +144,8 @@ export default function ConversationsPage() {
                   <div>
                     <h2 className="font-mono text-[16px] font-semibold">{active.phone_e164}</h2>
                     <p className="text-[12.5px] text-[var(--app-secondary)]">
-                      Highest seq: {active.highest_seq} · {active.events?.length || 0} events
+                      Latest message #{active.highest_seq} · {active.events?.length || 0}{" "}
+                      {(active.events?.length || 0) === 1 ? "event" : "events"}
                     </p>
                   </div>
                   {active.assigned_to_human && (
@@ -159,8 +167,12 @@ export default function ConversationsPage() {
                       className="rounded-[10px] border border-[var(--app-border)] bg-[var(--app-bg)] p-4 space-y-2"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[12px] font-medium text-[var(--app-secondary)]">
-                          {ev.event_id} · seq {ev.seq} · {ev.status}
+                        <span className="text-[12px] font-medium text-[var(--app-secondary)]">
+                          <span className="font-mono">{ev.event_id}</span>
+                          {" · "}
+                          <span className="font-mono">Msg #{ev.seq}</span>
+                          {" · "}
+                          {formatStatus(ev.status)}
                         </span>
                         <span className="font-mono text-[12px] text-[var(--app-secondary)]">{ev.model_used}</span>
                       </div>
@@ -169,7 +181,7 @@ export default function ConversationsPage() {
                       </p>
                       <p className="text-[14px] text-[var(--app-ink)]">Reply: {ev.reply_text}</p>
                       <div className="flex flex-wrap gap-2">
-                        <ReceiptStamp text={ev.receipt_stamp || `action:${ev.action_taken}`} />
+                        <ReceiptStamp text={ev.receipt_stamp || formatAction(ev.action_taken)} />
                       </div>
                     </div>
                   ))}
