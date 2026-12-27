@@ -20,7 +20,8 @@ I understand the goal of automating support quickly across all three brands. Aft
 
 This gives your team immediate speed safely, with clear paths to expand automation once we review week-one accuracy together.
 
-Best Regards,
-Md. Musfiqur Rahaman
-Lead Engineer
+<br>
+Best Regards,<br><br>
+Md. Musfiqur Rahaman <br>
+Lead Engineer <br>
 BhoroshaDesk
