@@ -33,7 +33,14 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "BhoroshaDesk — Multi-brand support and refund operations",
   description:
-    "Safe Bangla, English, and Banglish order support with PostgreSQL tenant isolation, versioned policies, and crash-safe idempotent refunds.",
+    "Safe Bangla, English, and Banglish order support with brand isolation, versioned policies, and crash-safe idempotent refunds.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon.png", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-icon.png", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
