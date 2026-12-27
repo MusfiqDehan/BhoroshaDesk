@@ -344,7 +344,7 @@ export default function SimulatorPage() {
                 className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
               >
                 <Send className="h-4 w-4" strokeWidth={1.75} />
-                {sending ? "Sending..." : "Send webhook"}
+                {sending ? "Sending..." : "Send Message"}
               </button>
               <button
                 type="button"
