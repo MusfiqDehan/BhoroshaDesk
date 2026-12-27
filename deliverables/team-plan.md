@@ -35,3 +35,38 @@
 2. **Automated CI Gate must pass:** `ruff`, `tsc`, `pytest` (including PostgreSQL RLS tests under `bhorosha_app`), and the 32→60-case eval suite with **100% safety pass rate** and avg cost **< $0.005/msg**.
 3. **Failure-first code review checklist:** Every DB query is tenant-scoped; every mutation is idempotent and transactional; no secrets or raw customer phones logged; LLM output never executes money movement directly.
 4. **Friday chaos demo:** Both engineers pair with me to trigger one live fault (provider timeout, worker `SIGKILL`, or dual-approver click) and verify the audit trail together.
+
+## Example: Two-Week AI-Assisted Development Plan
+
+**Goal:** Deliver the same reliability and quality outcomes as the plan above, while using AI assistants to speed up discovery, test design, implementation, and documentation. AI-generated work is a draft; engineers remain accountable for every change and release decision.
+
+### Team Working Agreement
+
+- Use an organization-approved assistant and share only repository code and synthetic or anonymized examples. Never include credentials, production data, customer messages, or personal information in prompts.
+- Keep a human-written issue, acceptance criteria, and explicit non-goals as the source of truth. Ask AI to explain existing patterns or propose a small approach before asking it to edit.
+- Have AI help draft focused tests and code in small chunks. The engineer checks every diff, runs the relevant tests, and verifies behavior against the acceptance criteria; generated output is not evidence that a requirement is met.
+- No AI-generated change can approve a refund, weaken tenant isolation or safety controls, publish a policy, or deploy to production. Those decisions stay with authorized people and existing review gates.
+
+### Ownership and Two-Week Sequence
+
+**Engineer A — Reliability, Orders & Refund Operations**
+- **Week 1:** Use AI to map the existing CSV-ingestion and refund-retry paths, then draft edge-case tests for price drift, encoding, `429`/`500`, slow responses, and worker recovery. Implement only after reviewing the tests and confirming tenant scoping and audit behavior.
+- **Week 2:** Add the Finance export and approval-SLA improvements. Use AI to help generate representative fixtures and review checklist questions; verify idempotency, transaction boundaries, and export fields manually and with tests.
+
+**Engineer B — Bangla/Banglish Quality, Policy UX & Observability**
+- **Week 1:** Use AI to suggest categories and synthetic examples for expanding the evaluation set to 60 cases. A human reviews every case for natural language, expected behavior, and safety; do not use customer conversations as prompt material.
+- **Week 2:** Implement the policy diff/dry-run experience and alerting. AI may help draft UI tests, sample policy comparisons, and alert documentation; an engineer verifies policy behavior and confirms alerts contain no sensitive data.
+
+### Daily AI-Assisted Delivery Loop
+
+1. The engineer defines a small task with acceptance criteria and identifies data/security boundaries.
+2. AI helps inspect relevant repository patterns and proposes tests or an implementation outline; the engineer corrects assumptions before coding.
+3. The engineer reviews each generated diff, runs focused tests, and asks AI to critique the change only as a secondary review—not as a substitute for code review.
+4. Open a small PR with the human-written rationale, test commands and results, known limitations, and any AI-assisted portions that need extra scrutiny. A teammate reviews it and CI remains the release authority.
+
+### Completion and Review Gates
+
+- Keep the existing gates: `ruff`, `tsc`, `pytest` including PostgreSQL RLS tests, the evaluation suite with a **100% safety pass rate**, and average cost **< $0.005/msg**.
+- Each PR includes evidence for its acceptance criteria; reviewers independently check tenant isolation, idempotency, audit logs, privacy, and the rule that LLM output cannot directly execute money movement.
+- Friday demo: engineers explain one AI-assisted change and its verification, then pair on a fault-injection scenario and confirm the audit trail. AI use does not change the existing non-goals or human approval requirements.
+
