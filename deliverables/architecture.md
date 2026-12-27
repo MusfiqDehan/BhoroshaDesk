@@ -4,7 +4,7 @@
 
 - **Tenants (Brands):** 200 isolated brands (each with multiple physical branches).
 - **Volume:** 1,000,000 messages/day (~11.6 avg RPS, **~120 peak RPS** during Eid/flash sales).
-- **Cost Ceiling:** **< $0.005 / message** ($5,000/day ceiling — estimated total **~$12,507/month**, or **$0.00042 / message**, including infra + AI).
+- **Cost Ceiling:** **< $0.005 / message** ($5,000/day ceiling — estimated total **~$12,032/month**, or **$0.00040 / message**, including infra + AI).
 
 ## System Diagram
 
@@ -33,8 +33,8 @@ flowchart TB
     end
 
     subgraph AI["AI Tiered Router"]
-        T1["Tier 1: Gemini Flash\n+ gemini-transcribe-1 (STT)"]
-        T2["Tier 2: DeepSeek Chat\n(Fallback)"]
+        T1["Tier 1: gemini-3.5-flash-lite\n+ gemini-decision-2 (Vision)\n+ gemini-transcribe-1 (STT)"]
+        T2["Tier 2: DeepSeek-V4.1-Flash-1214\n(River.ai Fallback)"]
         T3["Tier 3: Deterministic Local Engine\n(BN/EN/Banglish Rules, $0)"]
     end
 
@@ -66,17 +66,22 @@ flowchart TB
 
 ## 3. Model Choice & Monthly Cost Estimate (1M msgs/day = 30M msgs/month)
 
+- **Tier 1 (Text):** `gemini-3.5-flash-lite` — low-latency Bangla/Banglish/English JSON intent & policy generation (`$0.30` in / `$2.50` out per 1M tokens; context caching available at `$0.03/1M` input).
+- **Tier 2 (Fallback):** `deepseek-ai/DeepSeek-V4.1-Flash-1214` via River.ai (`https://api.river.ai/v1`) — independent provider failover for both text and multimodal vision (`$0.12` in / `$0.48` out per 1M tokens; cached input `$0.0024/1M`).
+- **Vision (Damage Verification):** `gemini-decision-2` (Gemini Decisions API) — single-pass calibrated scoring (`damage_detected`, `item_matches_order`, `severity`) billed on input tokens only (`$0.10/1M` input, `$0` output), with River.ai DeepSeek vision fallback and fail-closed human review.
+- **Voice STT:** `gemini-transcribe-1` — Bangla/English/Banglish voice-note transcription (`$1.25/1M` audio in, `$7.50/1M` text out; blended `~$0.0032/min`).
+
 | Component | Routing Assumption | Monthly Cost (Est.) | Per Message |
 | --- | --- | ---: | ---: |
 | Deterministic safety/FAQ/lookup (~25%) | Injection blocks, social eng., exact FAQs | **$0** | $0.00000 |
-| Tier 1: Gemini 2.5 Flash (~68%) | ~450 in + ~90 out tokens (`$0.30/$2.50` per 1M) | **$7,344** | $0.00024 |
-| Tier 2: DeepSeek Chat (~7% failover/long tail) | ~450 in + ~90 out tokens (`$0.27/$1.10` per 1M) | **$463** | $0.00002 |
+| Tier 1: `gemini-3.5-flash-lite` (~68%) | ~450 in + ~90 out tokens (`$0.30/$2.50` per 1M, uncached) | **$7,344** | $0.00024 |
+| Tier 2: `DeepSeek-V4.1-Flash-1214` via River.ai (~7% failover) | ~450 in + ~90 out tokens (`$0.12/$0.48` per 1M, uncached) | **$204** | $0.00001 |
 | Voice STT: `gemini-transcribe-1` (~5% voice notes) | 1.5M notes × ~15s (`~$0.0032/min`) | **$1,200** | $0.00004 |
-| Vision damage check (~2% refund photos) | 600k photos × `~$0.0005` | **$300** | $0.00001 |
+| Vision damage check: `gemini-decision-2` (~2% refund photos) | 600k photos × ~1,400 in tokens (`$0.10/1M` in, `$0` out; `~$0.00014/photo`) | **$84** | <$0.00001 |
 | Infra (Postgres HA, Redis, API/worker pods, R2, obs) | Managed PG + compute + R2 + Grafana/OTel | **~$3,200** | $0.00011 |
-| **Total (30M msgs/month)** | | **~$12,507 / mo** | **$0.00042** |
+| **Total (30M msgs/month)** | | **~$12,032 / mo** | **$0.00040** |
 
-At **$0.00042/msg**, we sit **12× under the $0.005/msg budget**, leaving wide headroom for prompt growth, Eid bursts, or upgrading hard refund cases to a stronger reasoning model.
+At **$0.00040/msg** (**$0.00029/msg** AI-only), we sit **12.5× under the $0.005/msg budget**, leaving wide headroom for prompt growth, Eid bursts, or enabling context caching on brand policies to cut Tier 1 input spend further.
 
 ## 4. Monitoring & Rollback
 
