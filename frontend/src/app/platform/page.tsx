@@ -15,6 +15,7 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { StatCard, StatCardsSkeleton, StatusDot, TableSkeleton } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch, formatUSD } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatAlertMessage, formatAlertType, formatBrandName, formatStatus } from "@/lib/labels";
 
 const BRAND_STATUS_OPTIONS = [
   { value: "", label: "All status" },
@@ -108,7 +109,7 @@ export default function PlatformOverviewPage() {
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
             <div className="xl:col-span-8 min-w-0">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[15px] font-medium">Per-brand telemetry (hard RLS boundary)</h2>
+                <h2 className="text-[15px] font-medium">Per-brand telemetry</h2>
                 <Link href="/platform/tenants" className="text-[13px] text-[var(--accent-text)] hover:underline">
                   Manage brands
                 </Link>
@@ -161,7 +162,7 @@ export default function PlatformOverviewPage() {
                           <p className="font-medium text-[15px] truncate">{b.name}</p>
                           <p className="font-mono text-[11.5px] text-[var(--app-muted)] truncate">{b.subdomain}</p>
                         </div>
-                        <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={b.status} />
+                        <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={formatStatus(b.status)} />
                       </div>
                       <div className="grid grid-cols-2 gap-2.5 rounded-[8px] bg-[var(--app-raised)]/50 p-3 font-mono text-[12px] tabular-nums">
                         <div>
@@ -225,7 +226,7 @@ export default function PlatformOverviewPage() {
                             </p>
                           </th>
                           <td className="whitespace-nowrap px-3 py-3.5">
-                            <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={b.status} />
+                            <StatusDot tone={b.status === "active" ? "positive" : "warning"} label={formatStatus(b.status)} />
                           </td>
                           <td className="whitespace-nowrap px-3 py-3.5 text-right font-mono tabular-nums">{b.messages}</td>
                           <td className="whitespace-nowrap px-3 py-3.5 text-right font-mono tabular-nums">{formatUSD(b.avg_cost_usd)}</td>
@@ -292,8 +293,8 @@ export default function PlatformOverviewPage() {
                             }
                             label={a.title}
                           />
-                          <p className="mt-0.5 pl-4 font-mono text-[11.5px] text-[var(--app-muted)]">
-                            {a.tenant_slug} · {a.alert_type}
+                          <p className="mt-0.5 pl-4 text-[11.5px] text-[var(--app-muted)]">
+                            {formatBrandName(a.tenant_slug, auth.accessible_tenants)} · {formatAlertType(a.alert_type)}
                           </p>
                         </div>
                         {!a.acknowledged ? (
@@ -301,15 +302,17 @@ export default function PlatformOverviewPage() {
                             type="button"
                             disabled={ackMut.isPending}
                             onClick={() => ackMut.mutate(a.id)}
-                            className="shrink-0 rounded-[5px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
+                            className="shrink-0 rounded-[5px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
                           >
-                            Ack
+                            Acknowledge
                           </button>
                         ) : (
-                          <span className="font-mono text-[11px] text-[var(--app-muted)]">Acked</span>
+                          <span className="text-[11.5px] text-[var(--app-muted)]">Acknowledged</span>
                         )}
                       </div>
-                      <p className="mt-1 pl-4 text-[12.5px] text-[var(--app-secondary)]">{a.message}</p>
+                      <p className="mt-1 pl-4 text-[12.5px] text-[var(--app-secondary)]">
+                        {formatAlertMessage(a.message)}
+                      </p>
                     </div>
                   ))}
                 </div>
