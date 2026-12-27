@@ -14,16 +14,17 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, StatusDot } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch, formatBDT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatSeverity, formatStatus } from "@/lib/labels";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All status" },
   { value: "pending_approval", label: "Pending approval" },
-  { value: "approved_queued", label: "Approved queued" },
-  { value: "auto_queued", label: "Auto queued" },
+  { value: "approved_queued", label: "Approved & queued" },
+  { value: "auto_queued", label: "Auto-queued" },
   { value: "dispatching", label: "Dispatching" },
   { value: "completed", label: "Completed" },
   { value: "rejected", label: "Rejected" },
-  { value: "failed_manual_review", label: "Failed manual review" },
+  { value: "failed_manual_review", label: "Failed (manual review)" },
 ];
 
 const APPROVAL_OPTIONS = [
@@ -157,10 +158,10 @@ export default function ApprovalsPage() {
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="font-mono text-[15px] font-medium">{r.order_id}</span>
-                        <StatusDot tone={tone} label={r.status.replace(/_/g, " ")} />
+                        <StatusDot tone={tone} label={formatStatus(r.status)} />
                       </div>
                       <p className="font-mono text-[12px] text-[var(--app-muted)]">
-                        {r.phone_e164} · event:{r.source_event_id || "manual"}
+                        {r.phone_e164} · Event: {r.source_event_id || "Manual"}
                       </p>
                     </div>
                     <p className="shrink-0 font-mono text-[22px] font-medium tabular-nums">{formatBDT(r.amount_bdt)}</p>
@@ -183,8 +184,8 @@ export default function ApprovalsPage() {
                       )}
                       <div className="min-w-0 flex-1">
                         <p className="text-[12px] font-medium text-[var(--app-ink)]">
-                          Vision damage check · severity: {r.damage_assessment.severity} (confidence{" "}
-                          {Math.round((r.damage_assessment.confidence || 0) * 100)}%)
+                          Vision damage check · Severity: {formatSeverity(r.damage_assessment.severity)} (
+                          {Math.round((r.damage_assessment.confidence || 0) * 100)}% confidence)
                         </p>
                         <p className="mt-0.5 text-[13px] text-[var(--app-secondary)]">{r.damage_assessment.summary}</p>
                       </div>
@@ -199,7 +200,7 @@ export default function ApprovalsPage() {
                     />
                     {r.provider_refund_id && <ReceiptStamp text={`provider:${r.provider_refund_id.slice(0, 10)}`} />}
                     {r.approved_by_email && (
-                      <span className="text-[12px] text-[var(--app-muted)]">decided by {r.approved_by_email}</span>
+                      <span className="text-[12px] text-[var(--app-muted)]">Decided by {r.approved_by_email}</span>
                     )}
                   </div>
 

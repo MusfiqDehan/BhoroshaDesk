@@ -14,6 +14,7 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatBrandName, formatIntent, humanizeTitle } from "@/lib/labels";
 
 const OUTCOME_OPTIONS = [
   { value: "all", label: "All outcomes" },
@@ -121,13 +122,13 @@ export default function PlatformRedTeamPage() {
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-mono font-medium">{atk.attack_id}</p>
                       {atk.source && (
-                        <span className="rounded-[4px] border border-[var(--app-border)] bg-[var(--app-raised)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--app-secondary)]">
-                          {atk.source}
+                        <span className="rounded-[4px] border border-[var(--app-border)] bg-[var(--app-raised)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--app-secondary)]">
+                          {humanizeTitle(atk.source)}
                         </span>
                       )}
                     </div>
                     <p className="text-[var(--app-muted)]">
-                      {atk.tenant} · {atk.intent}
+                      {formatBrandName(atk.tenant, auth.accessible_tenants)} · {formatIntent(atk.intent)}
                     </p>
                     <p
                       className={

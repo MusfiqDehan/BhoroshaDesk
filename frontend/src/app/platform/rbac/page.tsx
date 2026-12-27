@@ -12,11 +12,12 @@ import {
 import { SelectDropdown } from "@/components/ui/form-controls";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatPermission, formatScope } from "@/lib/labels";
 
 const SCOPE_OPTIONS = [
   { value: "all", label: "All scopes" },
   { value: "platform", label: "Platform" },
-  { value: "tenant", label: "Tenant" },
+  { value: "tenant", label: "Brand" },
 ];
 
 export default function PlatformRbacPage() {
@@ -75,9 +76,11 @@ export default function PlatformRbacPage() {
           {roles.map((r: any) => (
             <div key={r.id} className="flex flex-col rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[15px] font-medium">{r.name}</h3>
-                <span className="shrink-0 font-mono text-[12px] text-[var(--app-secondary)]">
-                  {r.scope} · {r.code}
+                <h3 className="text-[15px] font-medium" title={r.code}>
+                  {r.name}
+                </h3>
+                <span className="shrink-0 rounded-[6px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--app-secondary)]">
+                  {formatScope(r.scope)}
                 </span>
               </div>
               <p className="mt-1.5 text-[13px] text-[var(--app-secondary)]">{r.description}</p>
@@ -85,9 +88,10 @@ export default function PlatformRbacPage() {
                 {(r.permissions || []).map((p: string) => (
                   <span
                     key={p}
-                    className="rounded-[6px] border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-0.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]"
+                    title={p}
+                    className="rounded-[6px] border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--app-secondary)]"
                   >
-                    {p}
+                    {formatPermission(p)}
                   </span>
                 ))}
               </div>

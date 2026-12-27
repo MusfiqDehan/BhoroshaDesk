@@ -13,6 +13,7 @@ import {
 import { SelectDropdown } from "@/components/ui/form-controls";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatCategory } from "@/lib/labels";
 
 const GLOBAL_STATE_OPTIONS = [
   { value: "", label: "All states" },
@@ -72,7 +73,7 @@ export default function PlatformFeaturesPage() {
   const pagination = data?.meta?.pagination;
   const categoryOptions = [
     { value: "", label: "All categories" },
-    ...categories.map((c) => ({ value: c, label: c })),
+    ...categories.map((c) => ({ value: c, label: formatCategory(c) })),
   ];
   const hasFilters = Boolean(search.trim() || category || globalState);
 
@@ -147,9 +148,12 @@ export default function PlatformFeaturesPage() {
               features.map((f: any) => (
                 <tr key={f.id} className="hover:bg-[var(--app-raised)]/50">
                   <td className="px-5 py-3.5">
-                    <p className="font-medium text-[var(--app-ink)]">{f.name}</p>
-                    <p className="font-mono text-[12px] text-[var(--app-secondary)]">
-                      {f.key} · {f.category}
+                    <p className="font-medium text-[var(--app-ink)]" title={f.key}>
+                      {f.name}
+                    </p>
+                    <p className="text-[12px] text-[var(--app-secondary)]">
+                      {formatCategory(f.category)}
+                      {f.description ? ` · ${f.description}` : ""}
                     </p>
                   </td>
                   <td className="whitespace-nowrap px-5 py-3.5 text-center">

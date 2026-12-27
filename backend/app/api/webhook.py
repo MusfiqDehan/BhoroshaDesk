@@ -5,6 +5,11 @@ from fastapi import APIRouter, File, Form, Header, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.deps import (
+    _get_tenant_by_id,
+    extract_request_subdomain_slug,
+    get_current_auth,
+)
 from app.services.webhook_processor import IncomingAttachment, WebhookPayload, process_webhook_event
 
 router = APIRouter(tags=["webhook"])
@@ -85,6 +90,8 @@ async def v1_webhook(
 
 @router.post("/api/v1/webhooks/multipart")
 async def v1_webhook_multipart(
+    request: Request,
+    authorization: str | None = Header(default=None),
     event_id: str = Form(...),
     tenant: str = Form(...),
     from_phone: str = Form(..., alias="from"),
@@ -97,6 +104,35 @@ async def v1_webhook_multipart(
     audio: UploadFile | None = File(None),
 ):
     """Accept text + optional damage photo and/or Bangla voice note via multipart/form-data."""
+    normalized_tenant = tenant.lower().strip()
+    subdomain_slug = extract_request_subdomain_slug(request)
+    if subdomain_slug and normalized_tenant != subdomain_slug:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "success": False,
+                "error": {
+                    "code": "CROSS_BRAND_FORBIDDEN",
+                    "message": "Simulator requests on a brand subdomain are restricted to that brand.",
+                },
+            },
+        )
+
+    if authorization or request.cookies.get("bd_access_token"):
+        auth = await get_current_auth(request, authorization)
+        if not auth.is_platform_admin:
+            assigned = await _get_tenant_by_id(auth.tenant_id) if auth.tenant_id else None
+            if not assigned or normalized_tenant != assigned.slug:
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "success": False,
+                        "error": {
+                            "code": "CROSS_BRAND_FORBIDDEN",
+                            "message": "You can only simulate messages for your own brand.",
+                        },
+                    },
+                )
     attachments: list[IncomingAttachment] = []
     if image is not None:
         img_bytes = await image.read()

@@ -1,3 +1,5 @@
+import { getBrowserSubdomainSlug } from "./subdomain";
+
 export const API_URL =
   typeof window !== "undefined"
     ? process.env.NEXT_PUBLIC_API_URL || "http://localhost:8005"
@@ -100,6 +102,7 @@ export function clearAuthTokens(reason?: "expired" | "logout"): void {
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
   window.localStorage.removeItem(TOKEN_EXP_KEY);
+  window.localStorage.removeItem(ACTIVE_TENANT_KEY);
   if (reason) notifyAuthCleared(reason);
 }
 
@@ -134,7 +137,20 @@ export function setActiveTenantSlug(slug: string | null): void {
   else window.localStorage.removeItem(ACTIVE_TENANT_KEY);
 }
 
-const SKIP_REFRESH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"];
+const SKIP_REFRESH_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/tenant-context",
+];
+const SKIP_TENANT_HEADER_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/tenant-context",
+  "/api/v1/auth/me",
+  "/api/v1/public/",
+];
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -200,8 +216,9 @@ export async function apiFetch<T = any>(
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  const slug = tenantSlug || getActiveTenantSlug();
-  if (slug && !headers.has("X-Tenant-Slug")) {
+  const shouldAttachTenantHeader = !SKIP_TENANT_HEADER_PATHS.some((p) => path.startsWith(p));
+  const slug = tenantSlug || getBrowserSubdomainSlug() || getActiveTenantSlug();
+  if (shouldAttachTenantHeader && slug && !headers.has("X-Tenant-Slug")) {
     headers.set("X-Tenant-Slug", slug);
   }
   if (fetchOpts.body && !(fetchOpts.body instanceof FormData) && !headers.has("Content-Type")) {

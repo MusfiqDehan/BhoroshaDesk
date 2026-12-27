@@ -14,6 +14,7 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot, TableSkeleton } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch, formatBDT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatDisposition, formatIssueType, formatQualityNote, formatStatus } from "@/lib/labels";
 
 const QUALITY_OPTIONS = [
   { value: "", label: "All quality" },
@@ -34,12 +35,12 @@ const STATUS_OPTIONS = [
 ];
 
 const RESOLVE_STATUS_OPTIONS = [
-  { value: "placed", label: "placed" },
-  { value: "packed", label: "packed" },
-  { value: "shipped", label: "shipped" },
-  { value: "delivered", label: "delivered" },
-  { value: "cancelled", label: "cancelled" },
-  { value: "refunded", label: "refunded" },
+  { value: "placed", label: "Placed" },
+  { value: "packed", label: "Packed" },
+  { value: "shipped", label: "Shipped" },
+  { value: "delivered", label: "Delivered" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "refunded", label: "Refunded" },
 ];
 
 export default function OrdersPage() {
@@ -166,8 +167,8 @@ export default function OrdersPage() {
               {issues.map((iss: any, idx: number) => (
                 <li key={`${iss.order_id}-${iss.issue_type}-${idx}`} className="flex flex-wrap items-baseline gap-2">
                   <span className="font-mono font-medium text-[var(--app-ink)]">{iss.order_id}</span>
-                  <span className="rounded-[4px] border border-[var(--app-border)] bg-[var(--app-raised)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--app-secondary)]">
-                    {iss.disposition} · {iss.issue_type}
+                  <span className="rounded-[4px] border border-[var(--app-border)] bg-[var(--app-raised)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--app-secondary)]">
+                    {formatDisposition(iss.disposition)} · {formatIssueType(iss.issue_type)}
                   </span>
                   <span className="text-[var(--app-secondary)]">{iss.detail}</span>
                 </li>
@@ -250,15 +251,15 @@ export default function OrdersPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--app-border)] text-[12px]">
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="font-mono text-[var(--app-secondary)]">
-                          {o.order_date || `invalid (${o.order_date_raw})`}
+                          {o.order_date || `Invalid (${o.order_date_raw})`}
                         </span>
                         <StatusDot
                           tone={o.status === "delivered" ? "positive" : o.status === "unknown" ? "warning" : "neutral"}
-                          label={o.status}
+                          label={formatStatus(o.status)}
                         />
                         <StatusDot
                           tone={o.data_quality_status === "needs_review" ? "negative" : "positive"}
-                          label={o.data_quality_status.replace(/_/g, " ")}
+                          label={formatStatus(o.data_quality_status)}
                         />
                       </div>
                       {needsAction && auth.hasPermission("orders.resolve") && (
@@ -322,7 +323,7 @@ export default function OrdersPage() {
                         <td className="px-4 py-3.5">
                           <p>{o.item} × {o.qty}</p>
                           {hasNearDup && (
-                            <p className="font-mono text-[11px] text-[var(--warning)]">suspected near-duplicate</p>
+                            <p className="text-[11px] font-medium text-[var(--warning)]">Suspected near-duplicate</p>
                           )}
                         </td>
                         <td
@@ -334,19 +335,19 @@ export default function OrdersPage() {
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[var(--app-secondary)]">
                           {o.order_date || (
-                            <span className="text-[var(--negative)]">invalid ({o.order_date_raw})</span>
+                            <span className="text-[var(--negative)]">Invalid ({o.order_date_raw})</span>
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
                           <StatusDot
                             tone={o.status === "delivered" ? "positive" : o.status === "unknown" ? "warning" : "neutral"}
-                            label={o.status}
+                            label={formatStatus(o.status)}
                           />
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
                           <StatusDot
                             tone={o.data_quality_status === "needs_review" ? "negative" : "positive"}
-                            label={o.data_quality_status.replace(/_/g, " ")}
+                            label={formatStatus(o.data_quality_status)}
                           />
                         </td>
                         <td className="whitespace-nowrap px-5 py-3.5 text-right">
@@ -403,8 +404,8 @@ export default function OrdersPage() {
               <h1 id={dialogTitleId} className="text-[17px] font-semibold">
                 Resolve {editing.order_id}
               </h1>
-              <p className="mt-1 font-mono text-[12px] text-[var(--app-secondary)]">
-                {(editing.data_quality_notes || []).join(" · ") || "manual review"}
+              <p className="mt-1 text-[12px] text-[var(--app-secondary)]">
+                {(editing.data_quality_notes || []).map(formatQualityNote).join(" · ") || "Manual review"}
               </p>
             </div>
             <div>

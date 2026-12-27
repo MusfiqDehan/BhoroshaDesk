@@ -14,6 +14,7 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, TableSkeleton } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatRuleEntry } from "@/lib/labels";
 
 function toLocalDateTimeInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -128,7 +129,7 @@ export default function PoliciesPage() {
                   {p.structured_rules && Object.keys(p.structured_rules).length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {Object.entries(p.structured_rules).map(([rk, rv]) => (
-                        <ReceiptStamp key={rk} text={`${rk}: ${String(rv)}`} />
+                        <ReceiptStamp key={rk} text={formatRuleEntry(rk, rv)} />
                       ))}
                     </div>
                   )}

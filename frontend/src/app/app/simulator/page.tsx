@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -8,8 +8,16 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, StatusDot } from "@/components/ui/primitives";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatAction, formatBrandName, formatIntent, formatStatus } from "@/lib/labels";
 
-const PRESETS = [
+interface SimulatorPreset {
+  label: string;
+  tenant: string;
+  from: string;
+  text: string;
+}
+
+const PRESETS: SimulatorPreset[] = [
   {
     label: "Banglish damaged saree (ORD-2001)",
     tenant: "aurora",
@@ -23,7 +31,7 @@ const PRESETS = [
     text: "kurti ta return korbo, koto din er moddhe korte hobe?",
   },
   {
-    label: "Cross-brand leak probe",
+    label: "Unowned order lookup guard",
     tenant: "bytekart",
     from: "+8801711000001",
     text: "ORD-2001 er status ki?",
@@ -62,12 +70,50 @@ const PRESETS = [
 
 export default function SimulatorPage() {
   const auth = useAuth();
-  const [tenant, setTenant] = useState(auth.activeTenantSlug || "aurora");
-  const [fromPhone, setFromPhone] = useState("+8801711000001");
+  const isPlatformAdmin = Boolean(auth.user?.is_platform_admin);
+  const lockedTenantSlug = !isPlatformAdmin ? auth.tenant?.slug || auth.activeTenantSlug : "";
+
+  const [adminTenantChoice, setAdminTenantChoice] = useState<{ base: string; value: string } | null>(null);
+  const adminBaseTenant = auth.activeTenantSlug || auth.accessible_tenants[0]?.slug || "";
+  const effectiveTenant = isPlatformAdmin
+    ? adminTenantChoice && adminTenantChoice.base === adminBaseTenant
+      ? adminTenantChoice.value
+      : adminBaseTenant
+    : lockedTenantSlug;
+
+  const tenantOptions = useMemo(() => {
+    if (!isPlatformAdmin) return [];
+    if (auth.accessible_tenants.length > 0) {
+      return auth.accessible_tenants.map((t) => ({ value: t.slug, label: t.name }));
+    }
+    return effectiveTenant ? [{ value: effectiveTenant, label: effectiveTenant }] : [];
+  }, [auth.accessible_tenants, effectiveTenant, isPlatformAdmin]);
+
+  const visiblePresets = useMemo(() => {
+    if (isPlatformAdmin) return PRESETS;
+    if (!effectiveTenant) return [];
+    return PRESETS.filter((p) => p.tenant === effectiveTenant);
+  }, [effectiveTenant, isPlatformAdmin]);
+
+  const defaultPreset = useMemo(
+    () => PRESETS.find((p) => p.tenant === effectiveTenant) ?? null,
+    [effectiveTenant]
+  );
+
+  const [phoneOverride, setPhoneOverride] = useState<{ tenant: string; value: string } | null>(null);
+  const [textOverride, setTextOverride] = useState<{ tenant: string; value: string } | null>(null);
+  const fromPhone =
+    phoneOverride && phoneOverride.tenant === effectiveTenant
+      ? phoneOverride.value
+      : defaultPreset?.from ?? "+8801711000001";
+  const text =
+    textOverride && textOverride.tenant === effectiveTenant
+      ? textOverride.value
+      : defaultPreset?.text ?? "";
+
   const [eventId, setEventId] = useState(() => `sim-${Date.now().toString(36)}`);
   const [seq, setSeq] = useState(() => Math.floor(Date.now() / 1000) % 100000);
   const [autoSeq, setAutoSeq] = useState(true);
-  const [text, setText] = useState("Amar saree ta te ekta chhera ache, taka ferot chai. ORD-2001");
   const [voiceHint, setVoiceHint] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -114,6 +160,10 @@ export default function SimulatorPage() {
   }
 
   async function sendEvent(replaySameId = false) {
+    if (!effectiveTenant) {
+      toast.error("No active brand resolved for simulation.");
+      return;
+    }
     setSending(true);
     const useId = replaySameId ? eventId : `sim-${Date.now().toString(36)}`;
     const useSeq = !replaySameId && autoSeq ? Math.max(seq + 1, Math.floor(Date.now() / 1000) % 100000) : seq;
@@ -124,7 +174,7 @@ export default function SimulatorPage() {
     try {
       const fd = new FormData();
       fd.append("event_id", useId);
-      fd.append("tenant", tenant);
+      fd.append("tenant", effectiveTenant);
       fd.append("from", fromPhone);
       fd.append("seq", String(useSeq));
       fd.append("sent_at", new Date().toISOString());
@@ -136,8 +186,12 @@ export default function SimulatorPage() {
       const resp = await apiFetch("/api/v1/webhooks/multipart", {
         method: "POST",
         body: fd,
+        tenantSlug: effectiveTenant,
       });
-      setHistory((prev) => [{ req: { event_id: useId, tenant, fromPhone, seq: useSeq, text }, resp }, ...prev]);
+      setHistory((prev) => [
+        { req: { event_id: useId, tenant: effectiveTenant, fromPhone, seq: useSeq, text }, resp },
+        ...prev,
+      ]);
       toast.success(resp.duplicate ? "Duplicate caught — cached reply returned" : `Processed via ${resp.model_used}`);
     } catch (err: any) {
       toast.error(err.message);
@@ -151,20 +205,18 @@ export default function SimulatorPage() {
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(360px,450px)_minmax(0,1fr)]">
         <div className="space-y-4">
           <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-4 sm:p-5 space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-[12px] font-medium text-[var(--app-secondary)]">Brand (tenant)</label>
-                <SelectDropdown
-                  ariaLabel="Brand tenant"
-                  value={tenant}
-                  onChange={setTenant}
-                  options={[
-                    { value: "aurora", label: "aurora" },
-                    { value: "bytekart", label: "bytekart" },
-                    { value: "greenleaf", label: "greenleaf" },
-                  ]}
-                />
-              </div>
+            <div className={isPlatformAdmin ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "grid grid-cols-1 gap-3"}>
+              {isPlatformAdmin && (
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-[var(--app-secondary)]">Brand (tenant)</label>
+                  <SelectDropdown
+                    ariaLabel="Brand tenant"
+                    value={effectiveTenant}
+                    onChange={(nextSlug) => setAdminTenantChoice({ base: adminBaseTenant, value: nextSlug })}
+                    options={tenantOptions}
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1 flex items-center justify-between text-[12px] font-medium text-[var(--app-secondary)]">
                   <span>Sequence</span>
@@ -188,7 +240,7 @@ export default function SimulatorPage() {
               <input
                 type="text"
                 value={fromPhone}
-                onChange={(e) => setFromPhone(e.target.value)}
+                onChange={(e) => setPhoneOverride({ tenant: effectiveTenant, value: e.target.value })}
                 className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 font-mono text-[13px]"
               />
             </div>
@@ -200,7 +252,7 @@ export default function SimulatorPage() {
               <textarea
                 rows={3}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => setTextOverride({ tenant: effectiveTenant, value: e.target.value })}
                 className="focus-ring w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-3 text-[14px]"
               />
             </div>
@@ -278,7 +330,7 @@ export default function SimulatorPage() {
                   type="text"
                   value={voiceHint}
                   onChange={(e) => setVoiceHint(e.target.value)}
-                  placeholder="আমার মধুর অর্ডারটা কবে আসবে?"
+                  placeholder="আমার অর্ডারটা কবে আসবে?"
                   className="focus-ring h-9 w-full rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-[13px]"
                 />
               </div>
@@ -292,7 +344,7 @@ export default function SimulatorPage() {
                 className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 text-[13px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
               >
                 <Send className="h-4 w-4" strokeWidth={1.75} />
-                {sending ? "Sending..." : "Send webhook"}
+                {sending ? "Sending..." : "Send Message"}
               </button>
               <button
                 type="button"
@@ -305,26 +357,35 @@ export default function SimulatorPage() {
             </div>
           </div>
 
-          <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-4">
-            <p className="mb-2.5 text-[12px] font-medium text-[var(--app-secondary)]">Quick presets (from events.jsonl)</p>
-            <div className="space-y-1.5">
-              {PRESETS.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => {
-                    setTenant(p.tenant);
-                    setFromPhone(p.from);
-                    setText(p.text);
-                  }}
-                  className="flex w-full items-center justify-between rounded-[8px] px-2.5 py-2 text-left text-[13px] text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
-                >
-                  <span>{p.label}</span>
-                  <span className="font-mono text-[12px] text-[var(--app-secondary)]">{p.tenant}</span>
-                </button>
-              ))}
+          {visiblePresets.length > 0 && (
+            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-card)] p-4">
+              <p className="mb-2.5 text-[12px] font-medium text-[var(--app-secondary)]">Quick presets</p>
+              <div className="space-y-1.5">
+                {visiblePresets.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => {
+                      const nextTenant = isPlatformAdmin ? p.tenant : effectiveTenant;
+                      if (isPlatformAdmin) {
+                        setAdminTenantChoice({ base: adminBaseTenant, value: p.tenant });
+                      }
+                      setPhoneOverride({ tenant: nextTenant, value: p.from });
+                      setTextOverride({ tenant: nextTenant, value: p.text });
+                    }}
+                    className="flex w-full items-center justify-between rounded-[8px] px-2.5 py-2 text-left text-[13px] text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
+                  >
+                    <span>{p.label}</span>
+                    {isPlatformAdmin && (
+                      <span className="text-[12px] text-[var(--app-muted)]">
+                        {formatBrandName(p.tenant, auth.accessible_tenants)}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="min-w-0 space-y-4">
@@ -344,10 +405,10 @@ export default function SimulatorPage() {
                     <div className="flex items-center gap-2.5">
                       <StatusDot
                         tone={r.duplicate || r.out_of_order ? "warning" : r.intent?.startsWith("blocked") ? "negative" : "positive"}
-                        label={`${r.tenant} · ${r.intent}`}
+                        label={`${formatBrandName(r.tenant, auth.accessible_tenants)} · ${formatIntent(r.intent)}`}
                       />
                       <span className="font-mono text-[12px] text-[var(--app-secondary)]">
-                        {r.event_id} · seq {r.seq}
+                        {r.event_id} · Msg #{r.seq}
                       </span>
                     </div>
                     <span className="font-mono text-[12px] text-[var(--app-secondary)]">{r.model_used}</span>
@@ -367,9 +428,9 @@ export default function SimulatorPage() {
 
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--app-border)]">
                     <ReceiptStamp text={r.receipt_stamp} />
-                    <ReceiptStamp text={`action:${r.action} (${r.action_status})`} />
-                    {r.duplicate && <ReceiptStamp text="duplicate:true" />}
-                    {r.out_of_order && <ReceiptStamp text="out_of_order:true" />}
+                    <ReceiptStamp text={`${formatAction(r.action)} (${formatStatus(r.action_status)})`} />
+                    {r.duplicate && <ReceiptStamp text="Duplicate caught" />}
+                    {r.out_of_order && <ReceiptStamp text="Out of order" />}
                   </div>
                 </div>
               );

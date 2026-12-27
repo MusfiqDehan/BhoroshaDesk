@@ -14,6 +14,7 @@ import { PasswordInput, SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch, formatBDT } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatPlan, formatStatus } from "@/lib/labels";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All status" },
@@ -150,10 +151,11 @@ export default function PlatformTenantsPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-3">
                           <h3 className="text-[16px] font-medium">{t.name}</h3>
-                          <StatusDot tone={t.status === "active" ? "positive" : "warning"} label={t.status} />
+                          <StatusDot tone={t.status === "active" ? "positive" : "warning"} label={formatStatus(t.status)} />
                         </div>
-                        <p className="mt-1 break-words font-mono text-[12px] text-[var(--app-muted)]">
-                          slug:{t.slug} · {t.subdomain} · {t.branch_count} branches · plan:{t.plan_code}
+                        <p className="mt-1 break-words text-[12px] text-[var(--app-muted)]">
+                          <span className="font-mono">{t.subdomain}</span> · {t.branch_count}{" "}
+                          {t.branch_count === 1 ? "branch" : "branches"} · {formatPlan(t.plan_code)}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">

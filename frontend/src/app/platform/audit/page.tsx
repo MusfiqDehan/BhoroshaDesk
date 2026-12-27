@@ -14,14 +14,15 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { ReceiptStamp, TableSkeleton } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatAction, formatActorType, formatBrandName } from "@/lib/labels";
 
 const ACTOR_TYPE_OPTIONS = [
   { value: "", label: "All actors" },
-  { value: "ai", label: "ai" },
-  { value: "human", label: "human" },
-  { value: "system", label: "system" },
-  { value: "worker", label: "worker" },
-  { value: "red_team", label: "red_team" },
+  { value: "ai", label: "AI" },
+  { value: "human", label: "Human" },
+  { value: "system", label: "System" },
+  { value: "worker", label: "Worker" },
+  { value: "red_team", label: "Red Team" },
 ];
 
 export default function PlatformAuditPage() {
@@ -51,7 +52,10 @@ export default function PlatformAuditPage() {
   const tenantSlugs: string[] = pagination?.tenant_slugs || [];
   const tenantOptions = [
     { value: "", label: "All brands" },
-    ...tenantSlugs.map((slug) => ({ value: slug, label: slug })),
+    ...tenantSlugs.map((slug) => ({
+      value: slug,
+      label: formatBrandName(slug, auth.accessible_tenants),
+    })),
   ];
   const hasFilters = Boolean(search.trim() || tenantSlug || actorType);
 
@@ -111,11 +115,11 @@ export default function PlatformAuditPage() {
                       className="focus-ring flex w-full items-start justify-between gap-2 text-left"
                     >
                       <div className="min-w-0">
-                        <p className="font-mono text-[13.5px] font-medium text-[var(--app-ink)] break-all">
-                          [{l.tenant_slug}] {l.action}
+                        <p className="text-[13.5px] font-medium text-[var(--app-ink)] break-words" title={l.action}>
+                          {formatBrandName(l.tenant_slug, auth.accessible_tenants)} · {formatAction(l.action)}
                         </p>
                         <p className="text-[12px] text-[var(--app-secondary)] break-all">
-                          {l.actor_type} · {l.actor_id} · {l.resource_id}
+                          {formatActorType(l.actor_type)} · {l.actor_id} · {l.resource_id}
                         </p>
                       </div>
                       <span className="shrink-0 pt-0.5 text-[var(--app-secondary)]">
@@ -130,13 +134,13 @@ export default function PlatformAuditPage() {
                     {open && (
                       <div className="space-y-3 pt-2 border-t border-[var(--app-border)]">
                         <div>
-                          <p className="mb-1 font-mono text-[11.5px] text-[var(--app-secondary)]">inputs_json</p>
+                          <p className="mb-1 text-[11.5px] font-medium text-[var(--app-secondary)]">Request inputs</p>
                           <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 font-mono text-[11.5px]">
                             {JSON.stringify(l.inputs_json || {}, null, 2)}
                           </pre>
                         </div>
                         <div>
-                          <p className="mb-1 font-mono text-[11.5px] text-[var(--app-secondary)]">outputs_json</p>
+                          <p className="mb-1 text-[11.5px] font-medium text-[var(--app-secondary)]">Decision outputs</p>
                           <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-bg)] p-2.5 font-mono text-[11.5px]">
                             {JSON.stringify(l.outputs_json || {}, null, 2)}
                           </pre>
@@ -196,10 +200,14 @@ export default function PlatformAuditPage() {
                               {open ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
                             </button>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3.5 font-mono font-medium text-[var(--app-secondary)]">{l.tenant_slug}</td>
-                          <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[var(--app-ink)]">{l.action}</td>
+                          <td className="whitespace-nowrap px-4 py-3.5 font-medium text-[var(--app-secondary)]">
+                            {formatBrandName(l.tenant_slug, auth.accessible_tenants)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 font-medium text-[var(--app-ink)]" title={l.action}>
+                            {formatAction(l.action)}
+                          </td>
                           <td className="px-4 py-3.5 text-[var(--app-secondary)]">
-                            {l.actor_type} · {l.actor_id}
+                            {formatActorType(l.actor_type)} · {l.actor_id}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[var(--app-secondary)]">{l.resource_id}</td>
                           <td className="whitespace-nowrap px-5 py-3.5 text-right">
@@ -215,16 +223,16 @@ export default function PlatformAuditPage() {
                             <td colSpan={6} className="px-6 py-4">
                               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 <div>
-                                  <p className="mb-1.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
-                                    inputs_json
+                                  <p className="mb-1.5 text-[12px] font-medium text-[var(--app-secondary)]">
+                                    Request inputs
                                   </p>
                                   <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 font-mono text-[12px] text-[var(--app-ink)]">
                                     {JSON.stringify(l.inputs_json || {}, null, 2)}
                                   </pre>
                                 </div>
                                 <div>
-                                  <p className="mb-1.5 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
-                                    outputs_json
+                                  <p className="mb-1.5 text-[12px] font-medium text-[var(--app-secondary)]">
+                                    Decision outputs
                                   </p>
                                   <pre className="overflow-x-auto rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 font-mono text-[12px] text-[var(--app-ink)]">
                                     {JSON.stringify(l.outputs_json || {}, null, 2)}
