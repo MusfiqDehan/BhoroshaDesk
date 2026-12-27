@@ -13,6 +13,7 @@ import { SelectDropdown } from "@/components/ui/form-controls";
 import { StatusDot } from "@/components/ui/primitives";
 import { type ApiEnvelope, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatRole } from "@/lib/labels";
 
 const TEAM_STATUS_OPTIONS = [
   { value: "all", label: "All status" },
@@ -46,7 +47,7 @@ export default function TeamPage() {
   const availableRoles: string[] = pagination?.available_roles || [];
   const roleOptions = [
     { value: "", label: "All roles" },
-    ...availableRoles.map((r) => ({ value: r, label: r })),
+    ...availableRoles.map((r) => ({ value: r, label: formatRole(r) })),
   ];
   const hasFilters = Boolean(search.trim() || role || status !== "all");
 
@@ -115,7 +116,9 @@ export default function TeamPage() {
                 <tr key={m.id} className="hover:bg-[var(--app-raised)]/50">
                   <td className="whitespace-nowrap px-5 py-3.5 font-medium">{m.full_name}</td>
                   <td className="whitespace-nowrap px-5 py-3.5 font-mono text-[var(--app-secondary)]">{m.email}</td>
-                  <td className="px-5 py-3.5 font-mono text-[var(--app-secondary)]">{(m.roles || []).join(", ")}</td>
+                  <td className="px-5 py-3.5 text-[var(--app-secondary)]">
+                    {(m.roles || []).map(formatRole).join(", ")}
+                  </td>
                   <td className="whitespace-nowrap px-5 py-3.5">
                     <StatusDot tone={m.is_active ? "positive" : "negative"} label={m.is_active ? "Active" : "Disabled"} />
                   </td>
