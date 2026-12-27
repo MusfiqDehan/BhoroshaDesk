@@ -2,6 +2,7 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Annotated
+from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -96,27 +97,45 @@ async def get_current_auth(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from exc
 
     now = time.monotonic()
+    ctx: AuthContext | None = None
     if _use_cache():
         hit = _auth_cache.get(user_id)
         if hit and (now - hit[0]) < _AUTH_CACHE_TTL:
-            return hit[1]
+            ctx = hit[1]
 
-    async with AsyncSessionLocal() as session:
-        user = await session.get(User, user_id)
-        if not user or not user.is_active:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
-        role_codes, perms = await _load_user_permissions(session, user)
-        is_plat = user.is_platform_user and ("platform_admin" in role_codes or "platform_ops" in role_codes)
-        ctx = AuthContext(
-            user=user,
-            role_codes=role_codes,
-            permissions=perms,
-            is_platform_admin=is_plat,
-            tenant_id=user.tenant_id,
-        )
-        if _use_cache():
-            _auth_cache[user_id] = (now, ctx)
-        return ctx
+    if ctx is None:
+        async with AsyncSessionLocal() as session:
+            user = await session.get(User, user_id)
+            if not user or not user.is_active:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive or not found")
+            role_codes, perms = await _load_user_permissions(session, user)
+            is_plat = user.is_platform_user and ("platform_admin" in role_codes or "platform_ops" in role_codes)
+            ctx = AuthContext(
+                user=user,
+                role_codes=role_codes,
+                permissions=perms,
+                is_platform_admin=is_plat,
+                tenant_id=user.tenant_id,
+            )
+            if _use_cache():
+                _auth_cache[user_id] = (now, ctx)
+
+    # Enforce strict brand sub-subdomain isolation: only that brand's users may authenticate on its subdomain.
+    subdomain_slug = extract_request_subdomain_slug(request)
+    if subdomain_slug:
+        sub_tenant = await get_tenant_by_slug_exact(subdomain_slug)
+        if not sub_tenant:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Unknown brand workspace '{subdomain_slug}'",
+            )
+        if ctx.user.is_platform_user or ctx.is_platform_admin or ctx.tenant_id != sub_tenant.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"This portal is restricted to {sub_tenant.name} users.",
+            )
+
+    return ctx
 
 
 def require_permission(perm_code: str):
@@ -146,15 +165,55 @@ def require_platform_user():
 def extract_subdomain_slug(host: str | None) -> str | None:
     if not host:
         return None
-    hostname = host.split(":", 1)[0].lower()
-    if hostname in ("localhost", "127.0.0.1", settings.root_domain):
+    hostname = host.split(":", 1)[0].lower().strip().rstrip(".")
+    root_domains = {d for d in ("localhost", "bhoroshadesk.musfiqdehan.com", settings.root_domain.lower().strip()) if d}
+    if hostname in ("127.0.0.1", *root_domains):
         return None
-    for suffix in (f".{settings.root_domain}", ".localhost"):
+    for root in sorted(root_domains, key=len, reverse=True):
+        suffix = f".{root}"
         if hostname.endswith(suffix):
             sub = hostname[: -len(suffix)]
             if sub and "." not in sub and sub not in ("www", "api"):
                 return sub
     return None
+
+
+def extract_request_subdomain_slug(request: Request) -> str | None:
+    """Resolve brand sub-subdomain from Host, X-Forwarded-Host, Origin, or Referer."""
+    for raw_host in (
+        request.headers.get("host"),
+        request.headers.get("x-forwarded-host"),
+    ):
+        slug = extract_subdomain_slug(raw_host)
+        if slug:
+            return slug
+    for url_header in (
+        request.headers.get("origin"),
+        request.headers.get("referer"),
+    ):
+        if url_header:
+            parsed = urlparse(url_header)
+            slug = extract_subdomain_slug(parsed.hostname)
+            if slug:
+                return slug
+    return None
+
+
+async def get_tenant_by_slug_exact(slug: str) -> Tenant | None:
+    key = slug.lower().strip()
+    now = time.monotonic()
+    if _use_cache():
+        hit = _tenant_by_slug_cache.get(key)
+        if hit and (now - hit[0]) < _TENANT_CACHE_TTL:
+            return hit[1]
+    async with AsyncSessionLocal() as session:
+        tenant = (
+            await session.execute(select(Tenant).where(Tenant.slug == key))
+        ).scalar_one_or_none()
+        if tenant and _use_cache():
+            _tenant_by_id_cache[tenant.id] = (now, tenant)
+            _tenant_by_slug_cache[tenant.slug] = (now, tenant)
+        return tenant
 
 
 async def _get_tenant_by_id(tenant_id: UUID) -> Tenant | None:
