@@ -22,7 +22,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="BhoroshaDesk API",
-    version="1.4.1",
+    version="1.4.2",
     description="Multi-tenant, multi-branch AI support & crash-safe refund operations platform.",
     docs_url="/api/docs",
     redoc_url="/api/redoc",

@@ -2,6 +2,11 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.4.2](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.4.1...v1.4.2) (2026-12-27)
+
+### Bug Fixes
+- update cost estimates and model names in architecture documentation ([`1ab5522`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/1ab5522ac072e423a53da5d05e3770a5c8142efa2e868465a3f14d21595abf04))
+
 ## [v1.4.1](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.4.0...v1.4.1) (2026-12-27)
 
 ### Documentation, Tests & Maintenance
