@@ -23,9 +23,11 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatRole } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/primitives";
 import { SelectDropdown } from "@/components/ui/form-controls";
+import { BrandLogo } from "@/components/brand-logo";
 
 interface NavItem {
   label: string;
@@ -71,8 +73,11 @@ export function AppShell({
   const auth = useAuth();
   const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const drawerId = useId();
+  const profilePopoverId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!auth.loading && !auth.user) {
@@ -92,6 +97,25 @@ export function AppShell({
       else dlg.removeAttribute("open");
     }
   }, [mobileOpen]);
+
+  // Close mobile profile popover on outside click or Escape
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileOpen]);
 
   const prefetchRouteData = useCallback(
     (href: string) => {
@@ -169,7 +193,18 @@ export function AppShell({
       ? PLATFORM_NAV
       : TENANT_NAV.filter((n) => !n.permission || auth.hasPermission(n.permission));
 
+  const fullName = auth.user?.full_name || "Guest";
+  const primaryRole = formatRole(auth.roles[0]);
+  const userInitials =
+    fullName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "U";
+
   async function handleLogout() {
+    setProfileOpen(false);
     await auth.logout();
     qc.clear();
     router.push("/login");
@@ -179,12 +214,11 @@ export function AppShell({
     <div className="flex h-full flex-col bg-[var(--app-sidebar)] p-4 safe-bottom">
       <div className="flex items-center justify-between px-2 pb-4">
         <Link
-          href="/"
+          href={auth.user?.is_platform_admin ? "/" : "/app"}
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2 text-[16px] font-medium tracking-[-0.01em] text-[var(--app-ink)]"
+          className="text-[16px] font-semibold tracking-[-0.01em] text-[var(--app-ink)]"
         >
-          <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
-          <span>BhoroshaDesk</span>
+          <BrandLogo size={24} />
         </Link>
         {isMobile && (
           <button
@@ -198,7 +232,7 @@ export function AppShell({
         )}
       </div>
 
-      {/* Mode / Brand switcher */}
+      {/* Mode / Brand switcher — strictly platform admin only */}
       {auth.user?.is_platform_admin && (
         <div className="mb-4 flex gap-1 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] p-1">
           <Link
@@ -228,13 +262,12 @@ export function AppShell({
         </div>
       )}
 
-      {mode === "tenant" && auth.accessible_tenants.length > 0 && (
+      {mode === "tenant" && auth.user?.is_platform_admin && auth.accessible_tenants.length > 0 && (
         <div className="mb-4 px-1">
           <label className="mb-1.5 block text-[12px] text-[var(--app-muted)]">Active brand</label>
           <SelectDropdown
             ariaLabel="Active brand"
             value={auth.activeTenantSlug}
-            disabled={!auth.user?.is_platform_admin}
             onChange={(slug) => {
               auth.switchTenant(slug);
               void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] || "").startsWith("tenant-") });
@@ -244,6 +277,17 @@ export function AppShell({
               label: t.name,
             }))}
           />
+        </div>
+      )}
+
+      {mode === "tenant" && !auth.user?.is_platform_admin && auth.tenant && (
+        <div className="mb-4 min-w-0 rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] px-3 py-2">
+          <div className="truncate text-[13px] font-medium text-[var(--app-ink)]" title={auth.tenant.name}>
+            {auth.tenant.name}
+          </div>
+          <div className="truncate font-mono text-[11px] text-[var(--app-muted)]" title={auth.tenant.subdomain}>
+            {auth.tenant.subdomain}
+          </div>
         </div>
       )}
 
@@ -275,30 +319,6 @@ export function AppShell({
           );
         })}
       </nav>
-
-      <div className="mt-4 shrink-0 border-t border-[var(--app-border)] pt-4">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="min-w-0">
-            <p className="truncate text-[13px] font-medium text-[var(--app-ink)]">
-              {auth.user?.full_name || "Guest"}
-            </p>
-            <p className="truncate font-mono text-[12px] text-[var(--app-secondary)]">
-              {auth.roles[0] || "viewer"}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <ThemeToggle />
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Sign out"
-              className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-ink)] hover:bg-[var(--app-raised)]"
-            >
-              <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   );
 
@@ -324,8 +344,8 @@ export function AppShell({
       </dialog>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-3 border-b border-[var(--app-border)] bg-[var(--app-bg)]/95 px-4 sm:px-6 lg:px-8 backdrop-blur-sm safe-top">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-2 sm:gap-3 border-b border-[var(--app-border)] bg-[var(--app-bg)]/95 px-3 sm:px-6 lg:px-8 backdrop-blur-sm safe-top">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -342,19 +362,83 @@ export function AppShell({
               </h1>
               {subtitle && (
                 <>
-                  <span aria-hidden="true" className="hidden md:inline h-3.5 w-px shrink-0 bg-[var(--app-border)]" />
-                  <span className="hidden md:inline font-mono text-[12px] text-[var(--app-muted)] truncate">
+                  <span aria-hidden="true" className="hidden xl:inline h-3.5 w-px shrink-0 bg-[var(--app-border)]" />
+                  <span className="hidden xl:inline font-mono text-[12px] text-[var(--app-muted)] truncate max-w-[320px]">
                     {subtitle}
                   </span>
                 </>
               )}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-2 font-mono text-[12px] font-medium text-[var(--app-secondary)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--positive)]" />
-              RLS enforced
-            </span>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            {/* User profile & role: inline on sm+, compact expandable avatar button on mobile */}
+            <div ref={profileMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((v) => !v)}
+                aria-label={`Account: ${fullName} (${primaryRole})`}
+                aria-expanded={profileOpen}
+                aria-controls={profilePopoverId}
+                title={`${fullName} (${auth.user?.email || ""}) · ${primaryRole}`}
+                className="focus-ring flex items-center gap-2.5 rounded-[9px] border border-transparent sm:border-[var(--app-border)] sm:bg-[var(--app-card)] p-0.5 sm:py-1 sm:pl-1.5 sm:pr-3 text-left transition-colors hover:bg-[var(--app-raised)] sm:hover:bg-[var(--app-raised)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--app-border)] sm:border-transparent bg-[var(--accent-soft)] font-mono text-[12px] font-semibold text-[var(--accent-text)]"
+                >
+                  {userInitials}
+                </span>
+                <div className="hidden sm:block min-w-0 max-w-[150px] md:max-w-[190px]">
+                  <div className="truncate text-[13px] font-medium leading-tight text-[var(--app-ink)]">
+                    {fullName}
+                  </div>
+                  <div className="truncate font-mono text-[11px] leading-tight text-[var(--app-muted)]">
+                    {primaryRole}
+                  </div>
+                </div>
+              </button>
+
+              {profileOpen && (
+                <div
+                  id={profilePopoverId}
+                  role="region"
+                  aria-label="User profile details"
+                  className="absolute right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--app-border)] bg-[var(--app-card)] p-3 shadow-[0_10px_28px_rgba(0,0,0,0.16)]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-soft)] font-mono text-[12.5px] font-semibold text-[var(--accent-text)]"
+                    >
+                      {userInitials}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13.5px] font-medium text-[var(--app-ink)]">{fullName}</div>
+                      <div className="truncate font-mono text-[11.5px] text-[var(--accent-text)]">{primaryRole}</div>
+                    </div>
+                  </div>
+                  {auth.user?.email && (
+                    <div className="mt-2.5 truncate border-t border-[var(--app-border)] pt-2 font-mono text-[11.5px] text-[var(--app-muted)]">
+                      {auth.user.email}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <span aria-hidden="true" className="hidden sm:inline h-5 w-px shrink-0 bg-[var(--app-border)]" />
+
+            <ThemeToggle />
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Sign out"
+              title="Sign out"
+              className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-card)] text-[var(--app-ink)] transition-colors hover:bg-[var(--app-raised)]"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
+            </button>
           </div>
         </header>
 
