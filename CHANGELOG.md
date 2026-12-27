@@ -2,6 +2,50 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.4.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.3.0...v1.4.0) (2026-12-27)
+
+### Features
+- **auth:** detect brand subdomains ([`a30c81b`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/a30c81bdda1f3f3ec87b421986915a565a11050138f31001eed03db073eb38f1))
+- **ui:** centralize human-readable labels ([`b985812`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/b9858128d51c1969bdd0159f4349e13b746632e067a2b6ce1eddf8583415a2a8))
+- **brand:** add tenant logo component ([`276e1bc`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/276e1bc85f0681188900c5aa2aa06662ee661e2ef1154d8642f1bab34bc1a74f))
+- **ui:** add application icon ([`adddcb1`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/adddcb1c74b0ef519b6c4813f5c4cf29bb3d33a9d22509e3acc84cc2d6a91e2f))
+- **ui:** add application favicon ([`492a2d0`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/492a2d061c8fec1b637e8ff1e8a23862781331c74656ace302edc410e041ecb4))
+- **ui:** add Apple touch icon ([`8677817`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/86778171266b618c0da64f103eaa8e48af45f9e1771ff27bbddb36da0eacad3c))
+- **brand:** add public brand logo ([`aac2f80`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/aac2f80939ba3717c249a6ed276afe92ab6e755339f23058fbe1fb48c6a870c7))
+- **auth:** route brand subdomains ([`ebb6a9f`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/ebb6a9f798795ae67aafa6e5e2a6a7cac437b191498813f559f28445f694e7b0))
+- **auth:** validate branded sessions ([`20515b0`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/20515b0538132b1d3191020e66ac198745acfcb53be6cea9ef4da91e58ed5d67))
+- **api:** support tenant subdomains ([`868dca3`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/868dca38f8622a4fa882ee29567fff753d43e7c09f8df6354aed43f00214be94))
+- **ui:** add tenant-aware app shell ([`513bcbe`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/513bcbe3a283abce3fb6daabe536dce686d96cd49dc951be3c42db54205c6d8b))
+- **ui:** improve tenant administration ([`01a9c50`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/01a9c503d548155a46f20819403f35e2825e0e3f808be639bda8370b1b14516f))
+- **ui:** clarify red-team controls ([`d5b3cd4`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/d5b3cd4004160ab60d2a674acda673755fece8cc5a882ee1e32e4770e42cd3d9))
+- **ui:** improve RBAC administration ([`626a737`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/626a73793fdd16968f02646355a54d29e6986e5e04733116cf712c4d6c19580f))
+- **ui:** refresh platform overview ([`6d869c0`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/6d869c0be31f717509cab3e269cb638f381e9dae5f1f88ac1ed071eb39d45ed0))
+- **ui:** clarify feature controls ([`bfe2bb3`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/bfe2bb3786be6815985f3ea229e2e4cbb2520175d0c216be7ac346258fefcd75))
+- **ui:** improve platform audit labels ([`ce0388c`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/ce0388c26b3a11dbe9c8e7ccec50b8cda97cca3a445980ce22bd0664ff0da135))
+- **ui:** update public landing page ([`6c20a90`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/6c20a90a9f30142536f5ab6f3911bed59df5a2b409c054029666001e9cf80192))
+- **auth:** add branded login experience ([`b27834e`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/b27834e9df4b5a31f6797f8032fa2649781c86d0c56fd6e523a89b49b7355610))
+- **ui:** apply brand shell metadata ([`b51a12a`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/b51a12ad02df66524b8bc13fe34780e407952a9992d9e60b7f85ca7f7b2d58af))
+- **ui:** improve team management labels ([`15a85de`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/15a85de4835c4e6e112b95c4a4f83f6017186ebd7201b181083daee4ddc0387e))
+- **ui:** refresh simulator experience ([`b5ee8cc`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/b5ee8ccdad783de46e38cc3b8b241c1cd083dbf91aa4949cdb7f532543f2bff3))
+- **ui:** clarify policy labels ([`9cc39e8`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/9cc39e83a7e3335cf683409582b42d0f6561bc9194b465213c9b3d9b1e39173f))
+- **ui:** format dashboard alerts ([`97bce4f`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/97bce4ff469f1d368eff9bf5f1d43a12be1c883662b5e6687139285f8f6f9b6f))
+- **ui:** improve order status labels ([`8a90822`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/8a908223067dc2cd840c737813f9ec8c3c56ea39ff486543e18f92fc5e223ec4))
+- **ui:** clarify conversation labels ([`76113e9`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/76113e9da018c26d3acb5c32a0645d63a9cfdcc9b2baa6d9f5a74432cbd89753))
+- **ui:** improve audit labels ([`cf08f3d`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/cf08f3de3f942271080fb78280bb56345d4684f851c8e36a75826c8467cb381b))
+- **ui:** format approval labels ([`86f5468`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/86f5468b508480bf3101659b2c8de8b633a7eb1107a462afdbc81fdd22fc3492))
+- **webhook:** restrict brand simulators ([`7abe684`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/7abe684d26784ba694a49c50c64ada2747ddbd1dc50a6319f0be2f1c5efa2818))
+- **auth:** isolate brand subdomains ([`71b8db5`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/71b8db5df0cc847da9dd9cc6e554f8202d20a1dac2b2f6e994b0295e619087ff))
+- **auth:** enforce subdomain brand login ([`43fc9ed`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/43fc9eda84e357f845193a023392b9087d692ea03738551bc0552f39072a0a0d))
+
+### Bug Fixes
+- **ui:** update button label from "Send webhook" to "Send Message" ([`3e52675`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/3e526753776a3b03ffd40ae5726ea32b364b6243774cee01e544faaea94ee52f))
+
+### Documentation, Tests & Maintenance
+- **ui:** cover human-readable labels ([`b2d0442`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/b2d044224905ea5d811d796d1dac02b2a3901ebed8e541c1ed946bc0923bc02d))
+- **ui:** cover brand isolation ([`7a7a3a9`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/7a7a3a9ff033eec9af3bc01a144e14339727b834032c18fb2a132d91d53261e9))
+- **auth:** cover subdomain isolation ([`7f89098`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/7f8909848844502f518242590c80b57e4ad3d9c9f6f849c8c282461cadb51d17))
+- **ui:** add brand isolation styles ([`53750b8`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/53750b8b19ad94f384358ba75701a68afbe6f868697db2d6ba4909602a65e6c4))
+
 ## [v1.3.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.2.1...v1.3.0) (2026-12-26)
 
 ### Features
