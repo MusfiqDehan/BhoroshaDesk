@@ -2,6 +2,13 @@
 
 All notable changes to **BhoroshaDesk** are automatically documented in this file on every push or pull request merge to `main`.
 
+## [v1.4.1](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.4.0...v1.4.1) (2026-12-27)
+
+### Documentation, Tests & Maintenance
+- Revise closing signature in client-message.md ([`673adbb`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/673adbbf5ee6599560b81d23550495fdc50ca764710659a957dc86ff621c49ad))
+- Update client message closing ([`e77a574`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/e77a57444ea5b5c0c62d29b4c27bb2ec629125c7b90f8ff1a7c6cb74be7de425))
+- add AI-assisted team plan example ([`d5024c6`](https://github.com/MusfiqDehan/BhoroshaDesk/commit/d5024c678b163d5b37c93b8c9f1caa16f7e1677226086fb494b8b0b0437641f8))
+
 ## [v1.4.0](https://github.com/MusfiqDehan/BhoroshaDesk/compare/v1.3.0...v1.4.0) (2026-12-27)
 
 ### Features
