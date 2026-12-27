@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app-shell";
 import { SkeletonBlock, StatCard, StatCardsSkeleton, StatusDot } from "@/components/ui/primitives";
 import { apiFetch, formatBDT, formatUSD } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatAlertMessage } from "@/lib/labels";
 
 const TelemetryChart = dynamic(
   () => import("@/components/telemetry-chart").then((m) => m.TelemetryChart),
@@ -180,15 +181,17 @@ export default function TenantDashboardPage() {
                               type="button"
                               disabled={ackMut.isPending}
                               onClick={() => ackMut.mutate(a.id)}
-                              className="shrink-0 rounded-[5px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
+                              className="shrink-0 rounded-[5px] border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--app-secondary)] hover:bg-[var(--app-raised)] hover:text-[var(--app-ink)]"
                             >
-                              Ack
+                              Acknowledge
                             </button>
                           ) : (
-                            <span className="font-mono text-[11px] text-[var(--app-muted)]">Acked</span>
+                            <span className="text-[11.5px] text-[var(--app-muted)]">Acknowledged</span>
                           )}
                         </div>
-                        <p className="mt-1 pl-4 text-[12.5px] text-[var(--app-secondary)]">{a.message}</p>
+                        <p className="mt-1 pl-4 text-[12.5px] text-[var(--app-secondary)]">
+                          {formatAlertMessage(a.message)}
+                        </p>
                       </div>
                     ))}
                   </div>
