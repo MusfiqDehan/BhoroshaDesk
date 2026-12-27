@@ -51,7 +51,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
-  const [activeTenantSlug, setSlugState] = useState<string>("aurora");
+  const [activeTenantSlug, setSlugState] = useState<string>("");
   const expiredToastShownRef = useRef(false);
 
   const applyMe = useCallback((me: any) => {
@@ -59,12 +59,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setData(me);
     const saved = getActiveTenantSlug();
     if (me.user?.is_platform_admin) {
-      const next = saved || me.accessible_tenants?.[0]?.slug || "aurora";
+      const next = saved || me.accessible_tenants?.[0]?.slug || "";
       setSlugState(next);
-      setActiveTenantSlug(next);
+      setActiveTenantSlug(next || null);
     } else if (me.tenant?.slug) {
       setSlugState(me.tenant.slug);
       setActiveTenantSlug(me.tenant.slug);
+    } else {
+      setSlugState("");
+      setActiveTenantSlug(null);
     }
   }, []);
 
@@ -149,10 +152,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applyMe]);
 
-  const switchTenant = useCallback((slug: string) => {
-    setSlugState(slug);
-    setActiveTenantSlug(slug);
-  }, []);
+  const switchTenant = useCallback(
+    (slug: string) => {
+      if (!data?.user?.is_platform_admin) return;
+      setSlugState(slug);
+      setActiveTenantSlug(slug);
+    },
+    [data?.user?.is_platform_admin]
+  );
 
   const logout = useCallback(async () => {
     const rt = getRefreshToken();
